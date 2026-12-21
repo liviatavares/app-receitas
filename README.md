@@ -87,7 +87,7 @@ está de pé hoje:
 | **Banco e matching** — schema, `recipe_distances()`, helpers de teste | ✅ |
 | **Resolução de ingrediente** (exato / apelido / similaridade) | ✅ |
 | **Autenticação e RLS** — magic link, allowlist, RLS em todas as tabelas | ✅ |
-| Despensa | ⏳ |
+| **Despensa** | ⏳ em construção |
 | Básicos presumidos e no-list | ⏳ |
 | Home / ranking | ⏳ |
 | Detalhe da receita e correção manual | ⏳ |
