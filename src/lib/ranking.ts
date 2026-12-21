@@ -35,9 +35,9 @@ export function agruparPorDistancia(rows: Linha[]): Grupos {
  */
 export function filtrar(
   rows: Linha[],
-  { etiquetas = [], busca }: { etiquetas?: string[]; busca?: string },
+  { etiquetas = [], buscaNormalizada }: { etiquetas?: string[]; buscaNormalizada?: string },
 ): Linha[] {
-  const termo = busca?.trim() ?? "";
+  const termo = buscaNormalizada?.trim() ?? "";
   return rows.filter(
     (r) => etiquetas.every((e) => r.tags.includes(e)) && (termo === "" || r.title_norm.includes(termo)),
   );

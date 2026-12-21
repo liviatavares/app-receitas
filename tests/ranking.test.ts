@@ -45,6 +45,15 @@ describe("ranking por distância", () => {
     expect(g.agora.map((r) => r.title)).toEqual(["Parcial"]);
   });
 
+  it("receita failed COM ingredientes também fica fora (o status sozinho a exclui)", () => {
+    const base = {
+      recipe_id: "f", title: "Quebrada com ingredientes", title_norm: "quebrada com ingredientes",
+      tags: [], required_count: 2, missing_count: 0, missing_names: [],
+    };
+    const g = agruparPorDistancia([{ ...base, status: "failed" }]);
+    expect(todosOsTitulos(g)).toEqual([]);
+  });
+
   it("filtra por etiqueta", () =>
     withDb(async () => {
       await seedCenario();
@@ -70,6 +79,6 @@ describe("ranking por distância", () => {
       const rows = await distances();
       // title_norm tem de ter perdido o acento; se unaccent falhar, é aqui que grita
       expect(byTitle(rows, "Nhoque de abóbora").title_norm).toBe("nhoque de abobora");
-      expect(filtrar(rows, { busca: "abobora" }).map((x) => x.title)).toEqual(["Nhoque de abóbora"]);
+      expect(filtrar(rows, { buscaNormalizada: "abobora" }).map((x) => x.title)).toEqual(["Nhoque de abóbora"]);
     }));
 });

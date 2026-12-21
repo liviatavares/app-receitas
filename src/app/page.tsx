@@ -47,7 +47,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   if (dist.error) throw new Error(`recipe_distances: ${dist.error.message}`);
   if (tags.error) throw new Error(`tags: ${tags.error.message}`);
 
-  const g = agruparPorDistancia(filtrar((dist.data ?? []) as Linha[], { etiquetas, busca: buscaNorm }));
+  const g = agruparPorDistancia(filtrar((dist.data ?? []) as Linha[], { etiquetas, buscaNormalizada: buscaNorm }));
 
   return (
     <main style={{ maxWidth: 480, margin: "0 auto", padding: 16 }}>
