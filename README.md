@@ -89,7 +89,7 @@ está de pé hoje:
 | **Autenticação e RLS** — magic link, allowlist, RLS em todas as tabelas | ✅ |
 | **Despensa** — texto livre, autocomplete, "você quis dizer…?" | ✅ |
 | **Básicos presumidos e no-list** — tela `/ajustes` | ✅ |
-| Home / ranking | ⏳ |
+| **Home / ranking** | ⏳ em construção |
 | Detalhe da receita e correção manual | ⏳ |
 | Caixa de links e estado da fila | ⏳ |
 | Worker de importação (Python) | 🔜 plano 2, ainda não começou |
@@ -97,6 +97,10 @@ está de pé hoje:
 
 Enquanto o worker não existe, as receitas entram à mão no banco — o site
 inteiro já funciona em cima delas.
+
+> ✅ quer dizer: implementado, revisado e com testes passando contra
+> Postgres de verdade. As telas ainda têm uma passada de navegador
+> pendente — os testes cobrem as ações do servidor, não o clique.
 
 ---
 
