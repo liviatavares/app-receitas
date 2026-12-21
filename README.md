@@ -91,7 +91,7 @@ está de pé hoje:
 | **Básicos presumidos e no-list** — tela `/ajustes` | ✅ |
 | **Home / ranking** — três faixas, filtros, busca | ✅ |
 | **Detalhe da receita e correção manual** | ✅ |
-| **Caixa de links e estado da fila** | ⏳ em construção |
+| **Caixa de links e estado da fila** — tela `/importar` | ✅ |
 | Worker de importação (Python) | 🔜 plano 2, ainda não começou |
 | Sugestões de receitas parecidas | 🔜 fase 2 |
 
