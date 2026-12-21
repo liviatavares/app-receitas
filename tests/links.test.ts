@@ -100,6 +100,28 @@ describe("enfileirar", () => {
       ]);
     }));
 
+  it("o índice único sozinho segura a duplicata e não aborta o lote (corrida)", () =>
+    withDb(async () => {
+      // Simula a segunda requisição que leu a fila vazia: insere direto o que a primeira já pôs.
+      await getDb().from("import_queue").insert({ url: TT, source: "tiktok" });
+      const dup = await getDb().from("import_queue").insert({ url: TT, source: "tiktok" });
+      expect(dup.error?.code).toBe("23505");
+      // E o caminho de upsert tolera o conflito no meio de um lote.
+      const { error } = await getDb()
+        .from("import_queue")
+        .upsert([{ url: TT }, { url: "https://www.tiktok.com/@a/video/2" }], { onConflict: "url", ignoreDuplicates: true });
+      expect(error).toBeNull();
+      expect(await fila()).toHaveLength(2);
+    }));
+
+  it("duas colagens da mesma lista: a segunda não soma nada", () =>
+    withDb(async () => {
+      const lista = oitentaEOito;
+      const [a, b] = [await enfileirar(lista), await enfileirar(lista)];
+      expect([a.enfileirados, b.enfileirados, b.repetidos]).toEqual([88, 0, 88]);
+      expect(await fila()).toHaveLength(88);
+    }));
+
   it("enfileira 88 links num lote só", () =>
     withDb(async () => {
       expect((await enfileirar(oitentaEOito)).enfileirados).toBe(88);
@@ -116,7 +138,7 @@ describe("retentar", () => {
         { url: "https://www.tiktok.com/@a/video/2", status: "processing" },
       ]).select("id, url");
       const [falhou, processando] = [data!.find((r) => r.url.endsWith("/1"))!, data!.find((r) => r.url.endsWith("/2"))!];
-      await retentar(falhou.id);
+      await retentar(falhou.id); // update na linha existente: a unique não interfere
       await retentar(processando.id);
       const { data: depois } = await db.from("import_queue").select("url, status, error").order("url");
       expect(depois).toEqual([

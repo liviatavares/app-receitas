@@ -35,7 +35,12 @@ export async function enfileirar(texto: string): Promise<ResultadoLote> {
   if (novos.length > 0) {
     const { error } = await getDb()
       .from("import_queue")
-      .insert(novos.map((url) => ({ url, source: origemDoLink(url) })));
+      // A unique em url é a garantia; a conferência acima só serve para contar `repetidos`.
+      // ignoreDuplicates: um conflito (colagem concorrente) não aborta o lote inteiro.
+      .upsert(novos.map((url) => ({ url, source: origemDoLink(url) })), {
+        onConflict: "url",
+        ignoreDuplicates: true,
+      });
     if (error) throw new Error(`Não consegui enfileirar: ${error.message}`);
   }
   return { enfileirados: novos.length, repetidos: links.length - novos.length, ignorados };
