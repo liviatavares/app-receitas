@@ -89,8 +89,8 @@ está de pé hoje:
 | **Autenticação e RLS** — magic link, allowlist, RLS em todas as tabelas | ✅ |
 | **Despensa** — texto livre, autocomplete, "você quis dizer…?" | ✅ |
 | **Básicos presumidos e no-list** — tela `/ajustes` | ✅ |
-| **Home / ranking** | ⏳ em construção |
-| Detalhe da receita e correção manual | ⏳ |
+| **Home / ranking** — três faixas, filtros, busca | ✅ |
+| **Detalhe da receita e correção manual** | ⏳ em construção |
 | Caixa de links e estado da fila | ⏳ |
 | Worker de importação (Python) | 🔜 plano 2, ainda não começou |
 | Sugestões de receitas parecidas | 🔜 fase 2 |
