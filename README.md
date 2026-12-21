@@ -88,7 +88,7 @@ está de pé hoje:
 | **Resolução de ingrediente** (exato / apelido / similaridade) | ✅ |
 | **Autenticação e RLS** — magic link, allowlist, RLS em todas as tabelas | ✅ |
 | **Despensa** — texto livre, autocomplete, "você quis dizer…?" | ✅ |
-| **Básicos presumidos e no-list** | ⏳ em construção |
+| **Básicos presumidos e no-list** — tela `/ajustes` | ✅ |
 | Home / ranking | ⏳ |
 | Detalhe da receita e correção manual | ⏳ |
 | Caixa de links e estado da fila | ⏳ |
