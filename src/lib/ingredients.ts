@@ -26,7 +26,15 @@ export async function createIngredient(canonicalName: string): Promise<Ingredien
     .insert({ canonical_name: canonicalName })
     .select("id, canonical_name")
     .single();
-  if (error) throw new Error(`createIngredient: ${error.message}`);
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error(
+        `createIngredient: já existe um ingrediente com o nome "${canonicalName}" ` +
+          `(ignorando caixa, acento e plural). Use resolveIngredient antes de criar.`,
+      );
+    }
+    throw new Error(`createIngredient: ${error.message}`);
+  }
   return data as Ingredient;
 }
 

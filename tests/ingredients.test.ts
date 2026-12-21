@@ -36,6 +36,29 @@ describe("resolveIngredient", () => {
       expect(await resolveIngredient("zzzzparafuso")).toEqual([]);
     }));
 
+  // Fronteira do limiar 0.4, medida com pg_trgm sobre as formas normalizadas.
+  it("aceita candidato acima do limiar (leite cco = 0.5, leite de vaca = 0.474)", () =>
+    withDb(async () => {
+      await seedCenario();
+      for (const texto of ["leite cco", "leite de vaca"]) {
+        const m = await resolveIngredient(texto);
+        expect(m.map((x) => x.canonical_name)).toContain("leite de coco");
+      }
+    }));
+
+  it("rejeita plausível mas abaixo do limiar (queijo de coco = 0.381, coco ralado = 0.238)", () =>
+    withDb(async () => {
+      await seedCenario();
+      expect(await resolveIngredient("queijo de coco")).toEqual([]);
+      expect(await resolveIngredient("coco ralado")).toEqual([]);
+    }));
+
+  it("createIngredient recusa nome que normaliza igual a um existente", () =>
+    withDb(async () => {
+      await createIngredient("cenoura");
+      await expect(createIngredient("Cenouras")).rejects.toThrow(/já existe um ingrediente/);
+    }));
+
   it("createIngredient cria e passa a resolver exato", () =>
     withDb(async () => {
       const novo = await createIngredient("gengibre");
