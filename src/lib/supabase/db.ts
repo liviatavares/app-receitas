@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createServerClient } from "./server";
 
 /**
  * Cliente com service role: ignora RLS. Só para o servidor (server actions,
@@ -16,11 +17,12 @@ export function createServiceClient(): SupabaseClient {
 }
 
 /**
- * O cliente que o código de domínio deve usar. Sob teste (Vitest, sem request do
- * Next) devolve o service role. Em request real, a Task 3 passa a devolver o
- * cliente de sessão, depois que o RLS for ligado. Nada de `next/headers` no topo
- * deste módulo: ele estoura fora de um request.
+ * O cliente que o código de domínio deve usar. Sob Vitest devolve o service role
+ * (fixtures e resets precisam passar por fora do RLS). Em qualquer outro caso, ou
+ * seja, num request do Next, devolve o cliente de sessão, que obedece ao RLS.
+ * Falha fechado: fora do Vitest nunca cai em service role.
  */
 export function getDb(): SupabaseClient {
-  return createServiceClient();
+  if (process.env.VITEST) return createServiceClient();
+  return createServerClient();
 }

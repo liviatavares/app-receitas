@@ -42,4 +42,5 @@ next-env.d.ts
 
 # testes locais / orquestração
 !.env.test.example
+!.env.local.example
 .superpowers/

@@ -86,7 +86,7 @@ está de pé hoje:
 |---|---|
 | **Banco e matching** — schema, `recipe_distances()`, helpers de teste | ✅ |
 | **Resolução de ingrediente** (exato / apelido / similaridade) | ✅ |
-| **Autenticação e RLS** | ⏳ em construção |
+| **Autenticação e RLS** — magic link, allowlist, RLS em todas as tabelas | ✅ |
 | Despensa | ⏳ |
 | Básicos presumidos e no-list | ⏳ |
 | Home / ranking | ⏳ |
@@ -127,6 +127,36 @@ escreva à mão:
 ```bash
 npm run test:env        # lê `supabase status` e escreve .env.test
 ```
+
+### Entrar no site e trocar o e-mail permitido
+
+O login é por **link mágico**: digita o e-mail em `/login` e abre o link
+que chega na caixa de entrada. Em desenvolvimento local o e-mail não sai de
+verdade; ele cai no Mailpit, em `http://127.0.0.1:54324`.
+
+Só **um e-mail** enxerga dados. Ele fica na tabela `app_allowlist` (que
+nenhum cliente consegue ler). Qualquer outro e-mail pode até receber um
+link e abrir uma sessão, mas o banco devolve tudo vazio, porque o RLS só
+libera as linhas para quem está na allowlist.
+
+Para trocar o e-mail permitido:
+
+- **Local:** edite o `insert` em `supabase/seed.sql` e rode
+  `npx supabase db reset` (isso apaga os dados locais e reaplica
+  migrations e seed).
+- **Produção:** o `seed.sql` não roda lá. No SQL Editor do painel do
+  Supabase:
+
+  ```sql
+  insert into app_allowlist (email) values ('seu@email.com');
+  delete from app_allowlist where email = 'email-antigo@exemplo.com';
+  ```
+
+  Sempre em minúsculas.
+
+Variáveis do site: copie `.env.local.example` para `.env.local` e preencha
+com `npx supabase status -o env`. A `SUPABASE_SERVICE_ROLE_KEY` nunca leva
+o prefixo `NEXT_PUBLIC_`.
 
 ---
 
@@ -180,6 +210,7 @@ task, os arquivos e os testes exatos.
 src/app/          telas e server actions (uma pasta por rota)
 src/lib/          domínio: ingredientes, ranking, avisos
 src/lib/supabase/ clientes do banco — veja getDb() abaixo
+src/proxy.ts      manda para /login quem não tem sessão (no Next 16, `middleware` virou `proxy`)
 supabase/migrations/  o schema, em ordem numérica
 tests/            os testes, e tests/helpers/db.ts
 docs/             design e plano
