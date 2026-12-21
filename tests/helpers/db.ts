@@ -17,27 +17,64 @@ function check<T>(res: { data: T; error: { message: string } | null }, what: str
   return res.data as NonNullable<T>;
 }
 
+// Estado conhecido vindo do seed da migration 0001. Declarado aqui de propósito:
+// reset() não pode derivá-lo de tabelas que os testes mutam.
+const BASICOS = [
+  "sal", "pimenta-do-reino", "orégano", "azeite", "óleo", "vinagre", "açúcar", "alho", "cebola",
+];
+const ETIQUETAS: { name: string; kind: "meal" | "style" }[] = [
+  { name: "café da manhã", kind: "meal" }, { name: "almoço", kind: "meal" },
+  { name: "janta", kind: "meal" }, { name: "lanche", kind: "meal" },
+  { name: "saudável", kind: "style" }, { name: "rápida", kind: "style" },
+  { name: "comfort", kind: "style" },
+];
+
+// Lista no formato do filtro `in` do PostgREST, com aspas (nomes têm hífen e acento).
+const emLista = (xs: string[]) => `(${xs.map((x) => `"${x}"`).join(",")})`;
+
 /**
  * Devolve o banco ao estado conhecido: apaga todos os dados de uso (receitas,
- * despensa, no_list, fila, ingredientes que não são básicos) e mantém o que veio
- * do seed da migration (os 9 básicos presumidos e as etiquetas).
+ * despensa, no_list, fila, aliases, ingredientes e etiquetas fora do seed) e
+ * ressincroniza o seed: exatamente os 9 básicos em `ingredients` e
+ * `assumed_basics`, exatamente as 7 etiquetas em `tags`.
  */
-async function reset(db: SupabaseClient): Promise<void> {
-  const basics = check(
-    await db.from("assumed_basics").select("ingredient_id"),
-    "ler assumed_basics",
-  ).map((r: { ingredient_id: string }) => r.ingredient_id);
-
+export async function reset(db: SupabaseClient): Promise<void> {
   // Apagar receita leva junto recipe_ingredients e recipe_tags (on delete cascade).
   check(await db.from("recipes").delete().not("id", "is", null), "limpar recipes");
   check(await db.from("pantry").delete().not("ingredient_id", "is", null), "limpar pantry");
   check(await db.from("no_list").delete().not("ingredient_id", "is", null), "limpar no_list");
   check(await db.from("import_queue").delete().not("id", "is", null), "limpar import_queue");
-  // Apagar ingrediente leva junto aliases e o que o referencia.
+  check(await db.from("ingredient_aliases").delete().not("id", "is", null), "limpar aliases");
+
+  // Ingredientes: some tudo que não é básico; recria básicos que um teste tenha apagado.
   check(
-    await db.from("ingredients").delete().not("id", "in", `(${basics.join(",")})`),
+    await db.from("ingredients").delete().not("canonical_name", "in", emLista(BASICOS)),
     "limpar ingredients",
   );
+  const basicos = check(
+    await db
+      .from("ingredients")
+      .upsert(BASICOS.map((canonical_name) => ({ canonical_name })), { onConflict: "canonical_name" })
+      .select("id"),
+    "restaurar básicos",
+  ).map((r: { id: string }) => r.id);
+
+  // assumed_basics = exatamente os 9.
+  check(
+    await db.from("assumed_basics").delete().not("ingredient_id", "in", `(${basicos.join(",")})`),
+    "limpar assumed_basics",
+  );
+  check(
+    await db.from("assumed_basics").upsert(basicos.map((ingredient_id: string) => ({ ingredient_id }))),
+    "restaurar assumed_basics",
+  );
+
+  // Etiquetas = exatamente as 7 (apagar etiqueta leva junto recipe_tags).
+  check(
+    await db.from("tags").delete().not("name", "in", emLista(ETIQUETAS.map((e) => e.name))),
+    "limpar tags",
+  );
+  check(await db.from("tags").upsert(ETIQUETAS, { onConflict: "name" }), "restaurar tags");
 }
 
 /**
