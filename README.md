@@ -1,36 +1,235 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Receitas & Despensa
 
-## Getting Started
+Catálogo das receitas que eu salvei no TikTok e no Instagram, com uma
+despensa editável e uma pergunta no centro de tudo:
 
-First, run the development server:
+> **o que eu consigo fazer agora, com o que tem em casa?**
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Os salvos das redes são um depósito. Não dá para buscar, não dá para
+filtrar, e muita receita só existe falada no áudio do vídeo. Este app pega
+esses links, extrai a receita de verdade — ingrediente por ingrediente — e
+cruza com o que está na geladeira. A resposta vem em três faixas:
+
+```
+DÁ PRA FAZER AGORA (4)
+  Nhoque de abóbora          ✓ tudo
+  Omelete de espinafre       ✓ tudo
+
+FALTA 1 COISA (7)
+  Curry de grão-de-bico      falta: leite de coco
+  Torta de palmito           falta: massa folhada
+
+FALTA 2 (12)                                  [ver]
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+A faixa **falta 1** é a tela que se abre no supermercado. É ela a razão de
+o ranking existir.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Uso pessoal, de uma pessoa só, vegetariana. Não é produto.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+---
 
-## Learn More
+## Como funciona
 
-To learn more about Next.js, take a look at the following resources:
+Duas metades que se falam só pelo banco:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```
+   ┌──────────────────────┐          ┌─────────────────────┐
+   │  site (Next.js)      │          │  worker (Python)    │
+   │  Vercel              │          │  roda na minha      │
+   │                      │          │  máquina            │
+   │  despensa            │          │                     │
+   │  ranking / busca     │          │  yt-dlp → ffmpeg    │
+   │  catálogo            │          │  → whisper / OCR    │
+   │  caixa de links  ────┼──fila──▶ │  → LLM extrai       │
+   └──────────┬───────────┘          └──────────┬──────────┘
+              │                                 │
+              └────────▶  Postgres (Supabase) ◀─┘
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+**O site nunca baixa nem transcreve nada.** Ele só enfileira links. Quem
+baixa é o worker, na minha máquina, porque:
 
-## Deploy on Vercel
+- IP residencial não toma bloqueio do Instagram; IP de datacenter toma.
+- Transcrição local é de graça e ilimitada.
+- `yt-dlp` e `ffmpeg` não cabem bem em função serverless.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+**O PC não precisa ficar ligado.** O worker só é necessário para
+*importar*. Consultar despensa, ranking e lista de falta funciona do
+celular, com a máquina desligada — as receitas já estão no banco. Na
+prática: colo os links, o worker drena a fila na próxima vez que eu ligar
+o computador, e dali em diante está tudo lá.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### O coração é uma query SQL
+
+Para cada receita, conta quantos ingredientes **não** estão em
+`despensa ∪ básicos presumidos`. Esse número é a distância, e é o que
+agrupa a home. É `JOIN` com `COUNT` — é por isso que o banco é relacional e
+não de documentos.
+
+### A regra que mais importa
+
+**Nada de receita inventada.** O LLM estrutura texto que já existe; ele não
+redige. Se a transcrição não disser a quantidade, o campo fica vazio e a
+receita nasce `incomplete`, com link para o vídeo. Nunca "1 xícara" por
+estimativa. Reordenar e enxugar o modo de preparo é permitido;
+**acrescentar não é**.
+
+---
+
+## Estado
+
+Construído em 8 tasks, cada uma provada por testes antes de entrar. O que
+está de pé hoje:
+
+| | |
+|---|---|
+| **Banco e matching** — schema, `recipe_distances()`, helpers de teste | ✅ |
+| Resolução de ingrediente (exato / apelido / similaridade) | ⏳ |
+| Autenticação e RLS | ⏳ |
+| Despensa | ⏳ |
+| Básicos presumidos e no-list | ⏳ |
+| Home / ranking | ⏳ |
+| Detalhe da receita e correção manual | ⏳ |
+| Caixa de links e estado da fila | ⏳ |
+| Worker de importação (Python) | 🔜 plano 2, ainda não começou |
+| Sugestões de receitas parecidas | 🔜 fase 2 |
+
+Enquanto o worker não existe, as receitas entram à mão no banco — o site
+inteiro já funciona em cima delas.
+
+---
+
+## Rodando
+
+Precisa de **Node 20+**, **Docker** (o Postgres local sobe em container) e
+nada mais. Não precisa de `psql` instalado.
+
+```bash
+npm install
+npx supabase start      # sobe Postgres + Auth locais; na 1ª vez baixa as imagens
+npm run dev             # http://localhost:3000
+```
+
+`npx supabase start` imprime no fim as URLs e chaves do stack local,
+inclusive o **Studio** (`http://127.0.0.1:54323`), que é onde dá para olhar
+e editar as tabelas na mão.
+
+Para derrubar tudo: `npx supabase stop`.
+
+### Variáveis de ambiente
+
+O app lê a URL e as chaves do Supabase do ambiente. Para desenvolvimento
+local, o que `npx supabase start` imprimiu; em produção, as do projeto na
+Vercel. O arquivo `.env.test`, usado só pelos testes, é **gerado** — não
+escreva à mão:
+
+```bash
+npm run test:env        # lê `supabase status` e escreve .env.test
+```
+
+---
+
+## Desenvolvimento
+
+### Rodar os testes
+
+Os testes batem em **Postgres de verdade**, não em mock. É deliberado: o que
+precisa de prova neste projeto é SQL — a função de matching é a regra de
+negócio inteira, e um mock dela não provaria nada.
+
+```bash
+npx supabase start      # uma vez por sessão
+npm run test:env        # gera .env.test com as chaves do stack local
+npm test                # vitest, uma passada
+```
+
+Depois de mexer em qualquer migration:
+
+```bash
+npx supabase db reset   # derruba, recria e reaplica tudo, com o seed
+```
+
+Esquecer o `db reset` é a causa mais comum de teste que falha dizendo que
+uma tabela ou coluna não existe.
+
+### Como os testes isolam o banco
+
+`withDb()`, em `tests/helpers/db.ts`, **não** é transação — `supabase-js`
+fala HTTP com o PostgREST e não sustenta transação entre chamadas. O que ele
+faz é limpar as tabelas de dados antes e depois de cada teste, preservando o
+que veio do seed das migrations (os 9 básicos presumidos e as etiquetas).
+O contrato é só esse: cada teste começa de um estado conhecido. Os testes
+rodam em série, porque compartilham o mesmo banco.
+
+`seedCenario()` monta o cenário de receitas que **todos** os testes do
+projeto usam — Nhoque de abóbora, Curry de grão-de-bico, Torta de palmito e
+companhia, com números esperados de `missing_count` que os testes de várias
+tasks conferem. Mexer nele quebra teste longe daqui; mexa com intenção.
+
+### Fluxo de trabalho
+
+TDD, em passos pequenos, com commit frequente: escreve o teste, vê falhar
+pelo motivo certo, implementa, vê passar, commita. O
+[plano](docs/superpowers/plans/2026-12-21-banco-e-app-web.md) traz, por
+task, os arquivos e os testes exatos.
+
+### Mapa das pastas
+
+```
+src/app/          telas e server actions (uma pasta por rota)
+src/lib/          domínio: ingredientes, ranking, avisos
+src/lib/supabase/ clientes do banco — veja getDb() abaixo
+supabase/migrations/  o schema, em ordem numérica
+tests/            os testes, e tests/helpers/db.ts
+docs/             design e plano
+```
+
+### Duas regras que o código assume
+
+**1. A normalização de ingrediente existe uma vez só, em SQL.**
+`normalize_ingredient()` (minúsculas, sem acento, sem plural simples) é a
+razão de "leite de côco" digitado na despensa casar com "leite de coco"
+extraído da receita. Reimplementá-la em TypeScript cria duas definições que
+divergem no primeiro caso estranho — e aí o matching mente, que é o pior
+jeito deste app falhar. Precisa normalizar no front? Chame a função do
+banco.
+
+**2. Todo acesso ao banco passa por `getDb()`**, em
+`src/lib/supabase/db.ts`. Dentro de um request do Next ele devolve o cliente
+com a sessão da dona (sujeito ao RLS); dentro do Vitest, o service role.
+É isso que permite um teste chamar `await adicionarItem("Abóbora")`
+direto, sem simular request nenhum. Não crie cliente Supabase por conta
+própria, e não importe `next/headers` no topo de um módulo que um teste
+precise importar.
+
+---
+
+## Decisões, e por quê
+
+As duas fontes de verdade deste projeto:
+
+- **[Design](docs/superpowers/specs/2026-12-21-receitas-despensa-design.md)** —
+  o porquê, os objetivos, e principalmente os *anti-objetivos*: as coisas
+  que, se acontecerem, tornam o projeto um fracasso mesmo funcionando.
+- **[Plano de implementação](docs/superpowers/plans/2026-12-21-banco-e-app-web.md)** —
+  as 8 tasks do app web, cada uma com os testes que a provam.
+
+Decisões que economizam perguntas:
+
+| Decisão | Por quê |
+|---|---|
+| Não existe "conectar minha conta e puxar os salvos" | O Instagram não expõe coleções salvas em API nenhuma, e o TikTok só expõe favoritos no Research API, de acesso acadêmico. Apps que parecem fazer isso funcionam por link colado. |
+| Não leio o export oficial da plataforma | O export do TikTok achata as coleções: meus 88 de comida voltam misturados nos ~700, sem a curadoria que eu já fiz. Um parser por plataforma mais uma tela de triagem custaria mais do que colar os links. |
+| Colo os links em lote, um por linha | A filtragem acontece fora do app. Eu já sei quais são as 88. |
+| Quantidade na despensa não entra no matching | Ter o ingrediente é ter. Quantidade é anotação minha. |
+| Básicos presumidos são uma lista nominal, não uma categoria | Sal, azeite, alho e cebola o sistema assume. Za'atar, cúrcuma e missô não — e eles caem fora automaticamente, sem exceção cadastrada. |
+| O worker não usa os cookies da minha conta | Baixar com sessão logada traz risco de restrição na conta. Baixa o que é público; o resto entra por legenda colada à mão. |
+| Correção manual nunca é sobrescrita | Cada ingrediente e cada etiqueta guarda se veio do LLM (`auto`) ou de mim (`manual`). Uma re-extração não apaga o que eu corrigi. |
+| Sem esmero visual | Decisão explícita. Funcional e legível basta. |
+
+### Fora do escopo, de propósito
+
+Multiusuário, app nativo, baixa automática de estoque ao cozinhar,
+planejamento semanal de cardápio, preço, nutrição, caloria, e triagem de
+receita dentro do app.
