@@ -23,6 +23,7 @@ export function createServiceClient(): SupabaseClient {
  * Falha fechado: fora do Vitest nunca cai em service role.
  */
 export function getDb(): SupabaseClient {
-  if (process.env.VITEST) return createServiceClient();
+  // Três travas: Vitest só roda com NODE_ENV=test, e nunca em deploy (Vercel).
+  if (process.env.VITEST && process.env.NODE_ENV === "test" && !process.env.VERCEL) return createServiceClient();
   return createServerClient();
 }

@@ -18,10 +18,12 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
     {
       cookies: {
         getAll: () => request.cookies.getAll(),
-        setAll(toSet) {
+        setAll(toSet, headers) {
           toSet.forEach(({ name, value }) => request.cookies.set(name, value));
           response = NextResponse.next({ request });
           toSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+          // Resposta com cookie de sessão não pode ser cacheada por CDN (Cache-Control etc., da lib).
+          Object.entries(headers).forEach(([k, v]) => response.headers.set(k, v));
         },
       },
     },
@@ -30,7 +32,8 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
   // getUser() valida o token no servidor de auth; getSession() só leria o cookie.
   const { data: { user } } = await supabase.auth.getUser();
 
-  const publica = PUBLICAS.some((p) => request.nextUrl.pathname.startsWith(p));
+  const path = request.nextUrl.pathname;
+  const publica = PUBLICAS.some((p) => path === p || path.startsWith(p + "/"));
   if (!user && !publica) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";

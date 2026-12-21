@@ -8,5 +8,6 @@ cat > .env.test <<ENV
 SUPABASE_URL=$(get API_URL)
 SUPABASE_ANON_KEY=$(get ANON_KEY)
 SUPABASE_SERVICE_ROLE_KEY=$(get SERVICE_ROLE_KEY)
+MAILPIT_URL=$(get MAILPIT_URL)
 ENV
 echo ".env.test escrito."

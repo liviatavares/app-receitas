@@ -14,7 +14,8 @@ export default function Login() {
     setEstado("enviando");
     const { error } = await createBrowserSupabase().auth.signInWithOtp({
       email,
-      options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+      // Só a conta que já existe entra: não deixa o site disparar e-mail para qualquer endereço.
+      options: { shouldCreateUser: false, emailRedirectTo: `${window.location.origin}/auth/callback` },
     });
     setEstado(error ? "erro" : "enviado");
   }

@@ -154,9 +154,21 @@ Para trocar o e-mail permitido:
 
   Sempre em minúsculas.
 
+O site **não cria contas**: o link só é enviado para um e-mail que já
+existe em Authentication > Users. Crie o seu uma vez (local: Studio em
+`http://127.0.0.1:54323`; produção: painel do Supabase), com o mesmo e-mail
+da allowlist e "Auto Confirm User" marcado.
+
+**Em produção**, no painel do Supabase (Authentication > URL Configuration),
+ponha o endereço da Vercel em *Site URL* e adicione
+`https://SEU-APP.vercel.app/**` em *Redirect URLs*. Sem isso o link do
+e-mail volta para o endereço errado e o login parece quebrado. Local, as
+URLs de `http://localhost:3000` e `http://127.0.0.1:3000` já estão em
+`supabase/config.jsonc` (mudou? `npx supabase stop && npx supabase start`).
+
 Variáveis do site: copie `.env.local.example` para `.env.local` e preencha
-com `npx supabase status -o env`. A `SUPABASE_SERVICE_ROLE_KEY` nunca leva
-o prefixo `NEXT_PUBLIC_`.
+com `npx supabase status -o env`. O site usa só a chave anon e a sessão; não ponha a service role
+na Vercel.
 
 ---
 
