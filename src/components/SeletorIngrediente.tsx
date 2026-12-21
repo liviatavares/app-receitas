@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from "react";
 
 export type Candidato = { ingredient_id: string; canonical_name: string; similarity: number };
 
@@ -44,6 +44,13 @@ export default function SeletorIngrediente({
   const [pendente, setPendente] = useState<Pendente | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, iniciar] = useTransition();
+  const campo = useRef<HTMLInputElement>(null);
+
+  // Adicionar vários itens seguidos é o uso real: devolve o foco ao campo quando
+  // a gravação termina e não há pergunta aberta (o campo fica desabilitado antes).
+  useEffect(() => {
+    if (!ocupado && pendente === null) campo.current?.focus();
+  }, [ocupado, pendente]);
 
   function terminar() {
     setNome("");
@@ -78,6 +85,7 @@ export default function SeletorIngrediente({
         <label htmlFor={`${idLista}-nome`}>Ingrediente</label>
         <input
           id={`${idLista}-nome`}
+          ref={campo}
           list={idLista}
           value={nome}
           onChange={(e) => setNome(e.target.value)}

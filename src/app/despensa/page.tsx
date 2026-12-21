@@ -37,7 +37,7 @@ async function remover(formData: FormData) {
 export default async function Despensa() {
   const db = getDb();
   const [itens, ingredientes] = await Promise.all([
-    db.from("pantry").select("ingredient_id, unit, ingredients(canonical_name)"),
+    db.from("pantry").select("ingredient_id, quantity, ingredients(canonical_name)"),
     db.from("ingredients").select("canonical_name").order("canonical_name"),
   ]);
   if (itens.error) throw new Error(`despensa: ${itens.error.message}`);
@@ -47,7 +47,7 @@ export default async function Despensa() {
     .map((i) => ({
       id: i.ingredient_id as string,
       nome: (i.ingredients as unknown as { canonical_name: string }).canonical_name,
-      anotacao: i.unit as string | null,
+      anotacao: i.quantity as string | null,
     }))
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 

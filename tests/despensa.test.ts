@@ -12,11 +12,11 @@ import {
 async function itensDaDespensa() {
   const { data, error } = await getDb()
     .from("pantry")
-    .select("ingredient_id, unit, ingredients(canonical_name)");
+    .select("ingredient_id, quantity, ingredients(canonical_name)");
   if (error) throw new Error(error.message);
   return (data ?? []).map((r) => ({
     ingredient_id: r.ingredient_id as string,
-    unit: r.unit as string | null,
+    quantity: r.quantity as string | null,
     canonical_name: (r.ingredients as unknown as { canonical_name: string }).canonical_name,
   }));
 }
@@ -35,6 +35,7 @@ describe("despensa", () => {
     withDb(async () => {
       await seedCenario();
       const antes = await nomes();
+      const antesIngredientes = (await getDb().from("ingredients").select("id")).data!.length;
       const r = await adicionarItem("leite cco");
       expect(r).toMatchObject({ ok: false, pergunta: "voce_quis_dizer" });
       if (r.ok || !("candidatos" in r)) throw new Error("esperava pergunta");
@@ -42,6 +43,10 @@ describe("despensa", () => {
       expect(r.candidatos[0]).toHaveProperty("ingredient_id");
       expect(r.candidatos[0].similarity).toBeLessThan(1);
       expect(await nomes()).toEqual(antes);
+      // "não grava nada" vale para as três tabelas, não só a despensa
+      const ings = await getDb().from("ingredients").select("canonical_name");
+      expect(ings.data).toHaveLength(antesIngredientes);
+      expect((await getDb().from("ingredient_aliases").select("id")).data).toEqual([]);
       expect(await resolveIngredient("leite cco")).not.toMatchObject([{ similarity: 1 }]);
     }));
 
@@ -79,13 +84,21 @@ describe("despensa", () => {
   it("quantidade é opcional e não afeta o matching", () =>
     withDb(async () => {
       await seedCenario();
-      await getDb().from("pantry").delete().not("ingredient_id", "is", null);
+      const limpa = () => getDb().from("pantry").delete().not("ingredient_id", "is", null);
+      const reduzir = (rows: Awaited<ReturnType<typeof distances>>) =>
+        rows.map((r) => [r.title, r.missing_count, r.missing_names]);
+
+      await limpa();
       await adicionarItem("palmito");
+      await adicionarItem("massa folhada");
+      const semQuantidade = reduzir(await distances());
+
+      await limpa();
+      await adicionarItem("palmito", "2 latas");
       await adicionarItem("massa folhada", "meio pacote");
       const itens = await itensDaDespensa();
-      expect(itens.find((i) => i.canonical_name === "palmito")?.unit).toBeNull();
-      expect(itens.find((i) => i.canonical_name === "massa folhada")?.unit).toBe("meio pacote");
-      // com ou sem quantidade, ter o ingrediente é ter
+      expect(itens.find((i) => i.canonical_name === "massa folhada")?.quantity).toBe("meio pacote");
+      expect(reduzir(await distances())).toEqual(semQuantidade);
       expect(byTitle(await distances(), "Torta de palmito").missing_count).toBe(0);
     }));
 
@@ -96,9 +109,9 @@ describe("despensa", () => {
       await adicionarItem("tomate", "5 un");
       const tomates = (await itensDaDespensa()).filter((i) => i.canonical_name === "tomate");
       expect(tomates).toHaveLength(1);
-      expect(tomates[0].unit).toBe("5 un");
+      expect(tomates[0].quantity).toBe("5 un");
       await adicionarItem("tomate"); // sem quantidade: não apaga a anotação
-      expect((await itensDaDespensa()).find((i) => i.canonical_name === "tomate")?.unit).toBe("5 un");
+      expect((await itensDaDespensa()).find((i) => i.canonical_name === "tomate")?.quantity).toBe("5 un");
     }));
 
   it("remove o item e é idempotente", () =>

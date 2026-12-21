@@ -22,8 +22,8 @@ function limpar(nome: string): string {
 
 /**
  * Quantidade é anotação em texto livre ("2 un", "meio pacote") e não entra no
- * matching. A coluna `pantry.quantity` é numérica, então o texto vai inteiro em
- * `pantry.unit`. `undefined`/vazio = não mexe na anotação que já existe.
+ * matching, gravada em `pantry.quantity` (text). `undefined`/vazio = não mexe na
+ * anotação que já existe.
  */
 async function colocarNaDespensa(ingredientId: string, quantidade?: string): Promise<void> {
   const anotacao = quantidade?.trim();
@@ -31,7 +31,7 @@ async function colocarNaDespensa(ingredientId: string, quantidade?: string): Pro
     ingredient_id: ingredientId,
     updated_at: new Date().toISOString(),
   };
-  if (anotacao) linha.unit = anotacao;
+  if (anotacao) linha.quantity = anotacao;
   const { error } = await getDb().from("pantry").upsert(linha, { onConflict: "ingredient_id" });
   if (error) throw new Error(`Não consegui salvar na despensa: ${error.message}`);
 }
