@@ -1,0 +1,17 @@
+import { resolve } from "node:path";
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  resolve: {
+    alias: { "@": resolve(import.meta.dirname, "src") },
+  },
+  test: {
+    // Os testes batem em Postgres de verdade (stack local do Supabase), não em DOM.
+    environment: "node",
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
+    setupFiles: ["./tests/setup-env.ts"],
+    // Todos os testes compartilham o mesmo banco; arquivos em paralelo se pisariam.
+    fileParallelism: false,
+  },
+});
