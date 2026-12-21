@@ -34,6 +34,11 @@ async function contar(tabela: string, filtro?: [string, string]) {
   if (error) throw new Error(error.message);
   return count ?? 0;
 }
+async function carimbo(recipeId: string) {
+  const { data, error } = await getDb().from("recipes").select("manual_edit_at").eq("id", recipeId).single();
+  if (error) throw new Error(error.message);
+  return (data as { manual_edit_at: string | null }).manual_edit_at;
+}
 async function receita(recipeId: string) {
   const { data, error } = await getDb().from("recipes").select("status, raw_transcript").eq("id", recipeId).single();
   if (error) throw new Error(error.message);
@@ -105,6 +110,70 @@ describe("receita: correção manual", () => {
       await removerIngrediente(r, await idDe("coentro"));
       expect(await linha(r, await idDe("coentro"))).toBeNull();
       expect(await linha(r, await idDe("alho"))).not.toBeNull();
+    }));
+});
+
+describe("receita: edição não destrutiva e carimbo", () => {
+  it("editar só a quantidade deixa raw_text nulo", () =>
+    withDb(async () => {
+      await seedCenario();
+      const r = await curry();
+      const i = await idDe("leite de coco");
+      expect((await linha(r, i))!.raw_text).toBeNull();
+      await editarIngrediente(r, i, { raw_text: "", quantity: "200", unit: "", optional: false });
+      const l = (await linha(r, i))!;
+      expect(Number(l.quantity)).toBe(200);
+      expect(l.raw_text).toBeNull();
+    }));
+
+  it("salvar sem mudar nada não escreve: source e carimbo ficam como estavam", () =>
+    withDb(async () => {
+      await seedCenario();
+      const r = await curry();
+      const i = await idDe("leite de coco");
+      await editarIngrediente(r, i, { raw_text: "", quantity: "", unit: "", optional: false });
+      expect((await linha(r, i))!.source).toBe("auto");
+      expect(await carimbo(r)).toBeNull();
+    }));
+
+  it("editar ingrediente que não está na receita falha em voz alta", () =>
+    withDb(async () => {
+      await seedCenario();
+      const r = await curry();
+      await expect(editarIngrediente(r, await idDe("tomate"), { quantity: "1" })).rejects.toThrow();
+    }));
+
+  it("readicionar ingrediente existente preserva raw_text", () =>
+    withDb(async () => {
+      await seedCenario();
+      const r = await curry();
+      const i = await idDe("alho");
+      await editarIngrediente(r, i, { raw_text: "2 dentes de alho" });
+      await adicionarIngrediente(r, "alho");
+      const l = (await linha(r, i))!;
+      expect(l.raw_text).toBe("2 dentes de alho");
+      expect(l.source).toBe("manual");
+    }));
+
+  it("toda ação manual carimba a receita; receita intocada fica sem carimbo", () =>
+    withDb(async () => {
+      await seedCenario();
+      const r = await curry();
+      expect(await carimbo(r)).toBeNull();
+      const passos: (() => Promise<unknown>)[] = [
+        async () => editarIngrediente(r, await idDe("alho"), { quantity: "2" }),
+        async () => removerIngrediente(r, await idDe("coentro")),
+        async () => adicionarIngrediente(r, "tomate"),
+        async () => confirmarApelidoNaReceita(r, "palmito em conserva", await idDe("palmito")),
+        async () => criarNovoNaReceita(r, "zaatar"),
+        async () => alternarEtiqueta(r, await idDaTag("lanche")),
+        async () => alternarEtiqueta(r, await idDaTag("lanche")),
+      ];
+      for (const passo of passos) {
+        await getDb().from("recipes").update({ manual_edit_at: null }).eq("id", r);
+        await passo();
+        expect(await carimbo(r)).not.toBeNull();
+      }
     }));
 });
 

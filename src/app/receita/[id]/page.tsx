@@ -142,7 +142,8 @@ export default async function Receita({ params }: { params: Promise<{ id: string
                   <input type="hidden" name="ingredient_id" value={i.ingredient_id} />
                   <input
                     name="raw_text"
-                    defaultValue={rotulo}
+                    defaultValue={i.raw_text ?? ""}
+                    placeholder={i.ingredients.canonical_name}
                     aria-label={`Texto de ${rotulo}`}
                     style={{ width: "100%", padding: 8, boxSizing: "border-box" }}
                   />

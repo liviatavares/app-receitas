@@ -31,42 +31,84 @@ function numero(q: string | number | null): number | null {
 
 const vazioViraNull = (s: string | null) => (s?.trim() ? s.trim() : null);
 
-/** Só os campos presentes em `campos` são alterados. */
+/**
+ * Carimba a receita como curada à mão. O worker (plano 2) não mexe em etiquetas
+ * nem ingredientes de receita com este carimbo: uma linha apagada não registra
+ * intenção, o carimbo por receita é que registra (docs/contrato-worker.md).
+ */
+async function carimbar(recipeId: string): Promise<void> {
+  const { error } = await getDb()
+    .from("recipes").update({ manual_edit_at: new Date().toISOString() }).eq("id", recipeId);
+  if (error) throw new Error(`Não consegui registrar a edição: ${error.message}`);
+}
+
+/**
+ * Só os campos presentes em `campos` são alterados. Se nada difere do que já está
+ * gravado, não escreve nada: um toque em "Salvar" sem mudança não pode congelar a
+ * linha (source) nem a receita contra re-extração.
+ */
 export async function editarIngrediente(
   recipeId: string,
   ingredientId: string,
   campos: CamposIngrediente,
 ): Promise<void> {
-  const mudanca: Record<string, unknown> = { source: "manual" };
-  if (campos.raw_text !== undefined) mudanca.raw_text = vazioViraNull(campos.raw_text);
-  if (campos.quantity !== undefined) mudanca.quantity = numero(campos.quantity);
-  if (campos.unit !== undefined) mudanca.unit = vazioViraNull(campos.unit);
-  if (campos.optional !== undefined) mudanca.optional = campos.optional;
+  const db = getDb();
+  const { data: atual, error: e1 } = await db
+    .from("recipe_ingredients").select("raw_text, quantity, unit, optional")
+    .eq("recipe_id", recipeId).eq("ingredient_id", ingredientId).maybeSingle();
+  if (e1) throw new Error(`Não consegui ler o ingrediente: ${e1.message}`);
+  if (!atual) throw new Error("Esse ingrediente não está nesta receita.");
 
-  const { error } = await getDb()
-    .from("recipe_ingredients").update(mudanca).eq("recipe_id", recipeId).eq("ingredient_id", ingredientId);
+  const mudanca: Record<string, unknown> = {};
+  if (campos.raw_text !== undefined) {
+    const v = vazioViraNull(campos.raw_text);
+    if (v !== atual.raw_text) mudanca.raw_text = v;
+  }
+  if (campos.quantity !== undefined) {
+    const v = numero(campos.quantity);
+    const antes = atual.quantity === null ? null : Number(atual.quantity);
+    if (v !== antes) mudanca.quantity = v;
+  }
+  if (campos.unit !== undefined) {
+    const v = vazioViraNull(campos.unit);
+    if (v !== atual.unit) mudanca.unit = v;
+  }
+  if (campos.optional !== undefined && campos.optional !== atual.optional) mudanca.optional = campos.optional;
+  if (Object.keys(mudanca).length === 0) return;
+
+  const { error } = await db
+    .from("recipe_ingredients").update({ ...mudanca, source: "manual" })
+    .eq("recipe_id", recipeId).eq("ingredient_id", ingredientId);
   if (error) throw new Error(`Não consegui salvar o ingrediente: ${error.message}`);
+  await carimbar(recipeId);
 }
 
 export async function removerIngrediente(recipeId: string, ingredientId: string): Promise<void> {
   const { error } = await getDb()
     .from("recipe_ingredients").delete().eq("recipe_id", recipeId).eq("ingredient_id", ingredientId);
   if (error) throw new Error(`Não consegui remover o ingrediente: ${error.message}`);
+  await carimbar(recipeId);
 }
 
 /**
- * Liga o ingrediente à receita. Se já estava ligado, só reafirma a proveniência
- * (quantidade e demais campos ficam como estão).
+ * Liga o ingrediente à receita. Linha nova: grava o texto digitado em raw_text.
+ * Linha que já existe: só reafirma source='manual'; raw_text, quantidade e demais
+ * campos ficam como estão (o texto original da fonte não se perde).
  */
 function ligarNaReceita(recipeId: string, texto: string) {
   return async (ingredientId: string): Promise<void> => {
-    const { error } = await getDb()
-      .from("recipe_ingredients")
-      .upsert(
-        { recipe_id: recipeId, ingredient_id: ingredientId, raw_text: texto.trim(), source: "manual" },
-        { onConflict: "recipe_id,ingredient_id" },
-      );
+    const db = getDb();
+    const { data: existe, error: e1 } = await db
+      .from("recipe_ingredients").select("ingredient_id")
+      .eq("recipe_id", recipeId).eq("ingredient_id", ingredientId).maybeSingle();
+    if (e1) throw new Error(`Não consegui ler a receita: ${e1.message}`);
+    const { error } = existe
+      ? await db.from("recipe_ingredients").update({ source: "manual" })
+          .eq("recipe_id", recipeId).eq("ingredient_id", ingredientId)
+      : await db.from("recipe_ingredients").insert(
+          { recipe_id: recipeId, ingredient_id: ingredientId, raw_text: texto.trim(), source: "manual" });
     if (error) throw new Error(`Não consegui adicionar à receita: ${error.message}`);
+    await carimbar(recipeId);
   };
 }
 
@@ -97,6 +139,7 @@ export async function alternarEtiqueta(recipeId: string, tagId: string): Promise
     ? await db.from("recipe_tags").delete().eq("recipe_id", recipeId).eq("tag_id", tagId)
     : await db.from("recipe_tags").insert({ recipe_id: recipeId, tag_id: tagId, source: "manual" });
   if (r.error) throw new Error(`Não consegui alternar a etiqueta: ${r.error.message}`);
+  await carimbar(recipeId);
 }
 
 /**
