@@ -174,6 +174,42 @@ Variáveis do site: copie `.env.local.example` para `.env.local` e preencha
 com `npx supabase status -o env`. O site usa só a chave anon e a sessão; não ponha a service role
 na Vercel.
 
+### Colando os links
+
+Em `/importar` tem uma caixa de texto. Cole os links **um por linha** —
+pode colar os 88 de uma vez. Ao enfileirar, o site responde com três
+números: quantos entraram, quantos eram repetidos e quantas linhas foram
+ignoradas (cada linha ignorada aparece listada, para você ver o que não
+passou).
+
+O que ele faz com cada linha:
+
+- **Normaliza antes de comparar.** Link de TikTok ou Instagram perde query
+  e fragmento, então `.../video/123?is_from_webapp=1` e `.../video/123`
+  são o mesmo link. Exceção: no encurtado `vm.tiktok.com` o caminho
+  inteiro é a identidade, e ele fica como veio — quem descobre o destino
+  é o `yt-dlp`, no worker.
+- **Descarta o que não é link dos dois hosts.** Linha em branco some;
+  qualquer outra coisa volta na lista de ignorados, inclusive endereços
+  parecidos como `tiktok.com.algumacoisa.com`.
+- **Não enfileira o que já existe** — nem o que já virou receita, nem o
+  que já está na fila. Esses contam como repetidos.
+- **Colar duas vezes não duplica.** A fila tem índice único na URL, então
+  mesmo duas submissões ao mesmo tempo (um duplo clique no botão, ou
+  perder a paciência e colar de novo) não criam linha repetida, e nenhuma
+  das duas aborta o lote inteiro.
+
+Embaixo da caixa fica o estado da fila, em três grupos: **pendentes**
+(esperando o worker), **processando** e **falharam**. As que falharam
+mostram o erro e têm um botão *Tentar de novo*, que devolve a linha para
+pendente — o worker pega na próxima rodada. Só linha que falhou volta;
+clicar não mexe em nada que esteja processando.
+
+Enquanto houver pendente, a tela avisa que **o worker precisa rodar no seu
+computador** para essas receitas entrarem no catálogo. Isso é o desenho,
+não uma falha: consultar despensa e ranking funciona com o computador
+desligado; importar, não.
+
 ---
 
 ## Desenvolvimento
