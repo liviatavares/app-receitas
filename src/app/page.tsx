@@ -19,7 +19,7 @@ async function Faixa({ linhas, mostrarFalta }: { linhas: Linha[]; mostrarFalta: 
     <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
       {linhas.map((r, i) => (
         <li key={r.recipe_id} style={{ padding: "8px 0", borderBottom: "1px solid #8884" }}>
-          <strong>{r.title}</strong>
+          <Link href={`/receita/${r.recipe_id}`}><strong>{r.title}</strong></Link>
           {r.status === "incomplete" && <small> (receita incompleta)</small>}
           {r.tags.length > 0 && <div><small>{r.tags.join(", ")}</small></div>}
           {mostrarFalta && r.missing_names.length > 0 && (
