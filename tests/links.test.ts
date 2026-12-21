@@ -114,6 +114,14 @@ describe("enfileirar", () => {
       expect(await fila()).toHaveLength(2);
     }));
 
+  it("duas colagens simultâneas da mesma lista: ambas resolvem e a fila fica com uma linha por link", () =>
+    withDb(async () => {
+      const lista = [1, 2, 3].map((n) => `https://www.tiktok.com/@a/video/${n}`).join("\n");
+      // Ambas conferem a fila vazia antes de qualquer insert: só o upsert com ignoreDuplicates evita o 23505.
+      await Promise.all([enfileirar(lista), enfileirar(lista)]);
+      expect(await fila()).toHaveLength(3); // contagem da fila, não o retorno (que na corrida pode superestimar)
+    }));
+
   it("duas colagens da mesma lista: a segunda não soma nada", () =>
     withDb(async () => {
       const lista = oitentaEOito;
