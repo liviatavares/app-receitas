@@ -1,0 +1,44 @@
+export type Linha = {
+  recipe_id: string;
+  title: string;
+  title_norm: string;
+  status: "pending" | "processing" | "complete" | "incomplete" | "failed";
+  tags: string[];
+  required_count: number;
+  missing_count: number;
+  missing_names: string[];
+};
+
+export type Grupos = { agora: Linha[]; falta1: Linha[]; falta2mais: Linha[] };
+
+/**
+ * Agrupa por distância. Filtra ANTES de agrupar: receita sem ingrediente nenhum
+ * tem missing_count 0 e apareceria em "dá pra fazer agora" sem que o sistema
+ * saiba do que ela é feita. E só complete/incomplete entram; failed e pending não.
+ */
+export function agruparPorDistancia(rows: Linha[]): Grupos {
+  const g: Grupos = { agora: [], falta1: [], falta2mais: [] };
+  for (const r of rows) {
+    if (r.required_count <= 0) continue;
+    if (r.status !== "complete" && r.status !== "incomplete") continue;
+    if (r.missing_count === 0) g.agora.push(r);
+    else if (r.missing_count === 1) g.falta1.push(r);
+    else g.falta2mais.push(r);
+  }
+  return g;
+}
+
+/**
+ * Etiquetas em AND. `buscaNormalizada` já vem normalizada (a normalização vive só
+ * no SQL, `normalize_ingredient`; a página normaliza o termo via RPC antes de chamar)
+ * e é comparada como substring de `title_norm`.
+ */
+export function filtrar(
+  rows: Linha[],
+  { etiquetas = [], busca }: { etiquetas?: string[]; busca?: string },
+): Linha[] {
+  const termo = busca?.trim() ?? "";
+  return rows.filter(
+    (r) => etiquetas.every((e) => r.tags.includes(e)) && (termo === "" || r.title_norm.includes(termo)),
+  );
+}
