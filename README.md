@@ -85,8 +85,8 @@ está de pé hoje:
 | | |
 |---|---|
 | **Banco e matching** — schema, `recipe_distances()`, helpers de teste | ✅ |
-| **Resolução de ingrediente** (exato / apelido / similaridade) | ⏳ em construção |
-| Autenticação e RLS | ⏳ |
+| **Resolução de ingrediente** (exato / apelido / similaridade) | ✅ |
+| **Autenticação e RLS** | ⏳ em construção |
 | Despensa | ⏳ |
 | Básicos presumidos e no-list | ⏳ |
 | Home / ranking | ⏳ |
