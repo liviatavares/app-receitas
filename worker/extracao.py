@@ -57,7 +57,7 @@ def extrair(
     imagens: list[Path] | None,
     legenda: str | None,
     cfg: Config,
-    etiquetas: list[str] = (),
+    etiquetas: list[str],
     idioma: str | None = None,
     cliente=None,
 ) -> ReceitaExtraida:
