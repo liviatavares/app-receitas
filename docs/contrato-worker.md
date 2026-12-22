@@ -73,3 +73,14 @@ acima resolve: o pedido é mais recente que a última correção, então a inser
 está liberada e o worker extrai do texto; se ela corrigir qualquer coisa depois,
 `manual_edit_at` passa à frente e o worker volta a só preencher nulos. Nenhum
 dos dois caminhos apaga ou sobrescreve o que é `manual`.
+
+## `status` e campos da própria receita
+
+- `status` é dado derivado, do worker: é recalculado a partir das linhas que de fato estão
+  em `recipe_ingredients` a cada gravação, também em receita curada e com a inserção fechada
+  (`complete` só com pelo menos um ingrediente, todos com quantidade, e modo de preparo).
+  Nenhuma tela o escreve à mão, só `colarTranscricao` (volta a `pending`).
+- Em receita com `manual_edit_at`, `title`, `instructions`, `servings` e `caption` só são
+  preenchidos se nulos. `title` igual à `source_url` conta como vazio (é o marcador que o
+  worker mesmo grava ao criar a linha `failed`). `registrar_falha` só escreve `title` ao criar.
+- O motivo da falha não tem coluna em `recipes`: fica em `import_queue.error`.
