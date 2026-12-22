@@ -94,9 +94,54 @@ def test_o_idioma_detectado_chega_ao_pedido(fake_cliente, cfg):
     assert "Idioma detectado da fonte: es" in _blocos(c)[-1]["text"]
 
 
-def test_o_prompt_proibe_traduzir_e_inventar():
-    p = prompts.SISTEMA_EXTRACAO
-    assert "NUNCA INVENTE" in p and "Não traduza" in p and "null" in p
+SECOES_DO_PROMPT = [
+    "REGRA Nº 1: NUNCA INVENTE",
+    "INGREDIENTES.",
+    "MODO DE PREPARO (instructions):",
+    "QUANDO NÃO HÁ RECEITA:",
+    "IDIOMA:",
+    "ETIQUETAS (tags):",
+    "LEGENDA:",
+    "IMAGENS:",
+]
+
+REGRAS_DO_PROMPT = {
+    "contra-exemplo concreto de estimativa": '"1 xícara"',
+    "lista enumerada de acréscimos proibidos": "nenhum passo, técnica, tempo ou temperatura",
+    "número também proibido no modo de preparo": "Nem número:",
+    "o modo de preparo não carrega a medida nulada": 'nunca "junte 1 xícara de farinha"',
+    "número por extenso é número dito": '"dois dentes de alho" → quantity=2, unit="dente"',
+    "meio é 0.5": '"meio limão" → quantity=0.5',
+    "o que não é número é null": '"a gosto", "o quanto baste" — é quantity=null, sem exceção',
+    "não converter unidade": "Não converta",
+    "meio quilo fica em kg": 'quantity=0.5, unit="kg", não 500 g',
+    "raw_text é citação": "raw_text é citação, não resumo",
+    "quantidade tem de estar legível no raw_text": "Toda quantidade que você preencher tem de estar legível",
+    "sem trecho a citar não há ingrediente": "Se não houver trecho a citar, não há ingrediente",
+    "limiar positivo de receita": "true só quando a fonte dá, no mínimo, os ingredientes de um prato",
+    "na dúvida, false": "Na dúvida entre false e uma receita que você teria de completar, escolha false",
+    "regra nº 1 repetida no fim": "Antes de responder: todo campo preenchido tem de estar na fonte. Na dúvida, null.",
+    "faixa de porção": "faixa como \"4 a 6\" → escolha o menor",
+    "não traduzir": "Não traduza",
+    "a receita pode nascer incompleta": "A receita pode nascer incompleta",
+}
+
+
+@pytest.mark.parametrize("secao", SECOES_DO_PROMPT)
+def test_o_prompt_tem_cada_secao(secao):
+    assert secao in prompts.SISTEMA_EXTRACAO
+
+
+@pytest.mark.parametrize("regra", REGRAS_DO_PROMPT)
+def test_o_prompt_carrega_cada_regra(regra):
+    assert REGRAS_DO_PROMPT[regra] in prompts.SISTEMA_EXTRACAO
+
+
+def test_o_prompt_e_identico_ao_golden_file():
+    """Nao e para impedir mudanca no prompt: e para que TODA mudanca apareca como diff revisavel
+    em tests/fixtures/sistema_extracao.txt. Mexeu no prompt? Atualizar a fixture faz parte do
+    trabalho, nao e um obstaculo. A prova de verdade e o par de testes `llm`."""
+    assert prompts.SISTEMA_EXTRACAO == (FIXTURES / "sistema_extracao.txt").read_text()
 
 
 def test_texto_e_legenda_vao_no_pedido(fake_cliente, cfg):
