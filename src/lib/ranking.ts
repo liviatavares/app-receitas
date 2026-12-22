@@ -7,6 +7,8 @@ export type Linha = {
   required_count: number;
   missing_count: number;
   missing_names: string[];
+  /** Ingredientes da receita (inclusive opcionais) que estão na no-list. */
+  no_list_hits: string[];
 };
 
 export type Grupos = { agora: Linha[]; falta1: Linha[]; falta2mais: Linha[] };

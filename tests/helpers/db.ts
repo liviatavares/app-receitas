@@ -10,6 +10,7 @@ export type DistanceRow = {
   required_count: number;
   missing_count: number;
   missing_names: string[];
+  no_list_hits: string[];
 };
 
 function check<T>(res: { data: T; error: { message: string } | null }, what: string): NonNullable<T> {

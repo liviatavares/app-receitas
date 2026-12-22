@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getDb } from "@/lib/supabase/db";
-import { avisosDaReceita } from "@/lib/avisos";
+import { avisosDeNomes } from "@/lib/avisos";
 import { agruparPorDistancia, filtrar, type Linha } from "@/lib/ranking";
 
 export const dynamic = "force-dynamic";
@@ -13,11 +13,12 @@ async function normalizar(termo: string): Promise<string> {
   return (data ?? "") as string;
 }
 
-async function Faixa({ linhas, mostrarFalta }: { linhas: Linha[]; mostrarFalta: boolean }) {
-  const avisos = await Promise.all(linhas.map((r) => avisosDaReceita(r.recipe_id)));
+function Faixa({ linhas, mostrarFalta }: { linhas: Linha[]; mostrarFalta: boolean }) {
   return (
     <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-      {linhas.map((r, i) => (
+      {linhas.map((r) => {
+        const avisos = avisosDeNomes(r.no_list_hits);
+        return (
         <li key={r.recipe_id} style={{ padding: "8px 0", borderBottom: "1px solid #8884" }}>
           <Link href={`/receita/${r.recipe_id}`}><strong>{r.title}</strong></Link>
           {r.status === "incomplete" && <small> (receita incompleta)</small>}
@@ -26,9 +27,10 @@ async function Faixa({ linhas, mostrarFalta }: { linhas: Linha[]; mostrarFalta: 
             <div style={{ fontSize: "1.1em" }}>falta: {r.missing_names.join(", ")}</div>
           )}
           {!mostrarFalta && r.missing_count === 0 && <div><small>✓ tudo</small></div>}
-          {avisos[i].length > 0 && <div><small>⚠ {avisos[i].join(", ")}</small></div>}
+          {avisos.length > 0 && <div><small>⚠ {avisos.join(", ")}</small></div>}
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

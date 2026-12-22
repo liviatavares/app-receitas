@@ -36,7 +36,7 @@ describe("ranking por distância", () => {
   it("receita incomplete que tem ingredientes continua no ranking", () => {
     const base = {
       recipe_id: "x", title: "Parcial", title_norm: "parcial", tags: [],
-      required_count: 2, missing_count: 0, missing_names: [],
+      required_count: 2, missing_count: 0, missing_names: [], no_list_hits: [],
     };
     const g = agruparPorDistancia([
       { ...base, status: "incomplete" },
@@ -48,7 +48,7 @@ describe("ranking por distância", () => {
   it("receita failed COM ingredientes também fica fora (o status sozinho a exclui)", () => {
     const base = {
       recipe_id: "f", title: "Quebrada com ingredientes", title_norm: "quebrada com ingredientes",
-      tags: [], required_count: 2, missing_count: 0, missing_names: [],
+      tags: [], required_count: 2, missing_count: 0, missing_names: [], no_list_hits: [],
     };
     const g = agruparPorDistancia([{ ...base, status: "failed" }]);
     expect(todosOsTitulos(g)).toEqual([]);

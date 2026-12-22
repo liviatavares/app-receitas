@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { withDb, seedCenario, distances, byTitle, idDe } from "./helpers/db";
 import { getDb } from "@/lib/supabase/db";
 import { createIngredient } from "@/lib/ingredients";
-import { avisosDaReceita } from "@/lib/avisos";
+import { avisosDaReceita, avisosDeNomes } from "@/lib/avisos";
 import {
   adicionarBasico,
   adicionarNoList,
@@ -74,6 +74,21 @@ describe("ajustes", () => {
       expect(await avisosDaReceita(id)).toEqual(["contém alho", "contém coentro"]);
       await removerNoList(coentro);
       expect(await avisosDaReceita(id)).toEqual(["contém alho"]);
+    }));
+
+  it("no_list_hits de recipe_distances dá os mesmos avisos que avisosDaReceita (a home não faz uma consulta por receita)", () =>
+    withDb(async () => {
+      await seedCenario();
+      const antes = await distances();
+      expect(antes.every((r) => r.no_list_hits.length === 0)).toBe(true);
+      await adicionarNoList(await idDe("coentro")); // opcional no curry: também conta
+      await adicionarNoList(await idDe("alho"));
+      const rows = await distances();
+      for (const r of rows) {
+        expect(avisosDeNomes(r.no_list_hits)).toEqual(await avisosDaReceita(r.recipe_id));
+      }
+      expect(byTitle(rows, "Curry de grão-de-bico").no_list_hits).toEqual(["alho", "coentro"]);
+      expect(rows.some((r) => r.no_list_hits.length === 0)).toBe(true); // quem não tem fica com {}
     }));
 
   it("por nome: exato grava, aproximado pergunta sem gravar, novo é criado", () =>
