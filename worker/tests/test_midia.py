@@ -1,0 +1,134 @@
+"""Testes de worker/midia.py. O yt-dlp é falso (saída gravada em fixtures/); só o
+@pytest.mark.rede fala com a internet de verdade."""
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from worker import config, midia
+
+FIXTURES = Path(__file__).parent / "fixtures"
+URL = "https://www.tiktok.com/@alguem/video/6718335390845095173"
+URL_PUBLICA_CONHECIDA = "https://www.tiktok.com/@scout2015/video/6718335390845095173"
+
+
+@pytest.fixture
+def cfg():
+    return config.Config(supabase_url="http://x", service_role_key="k")
+
+
+def _destino(args):
+    """Pasta do `-o` que o worker passa ao yt-dlp."""
+    modelo = Path(args[args.index("-o") + 1])
+    return modelo.parent
+
+
+def fake_ytdlp(fixture, *, duration=None, registrar=None):
+    info = json.loads((FIXTURES / fixture).read_text())
+    if duration is not None:
+        info["duration"] = duration
+
+    def executar(args, **_):
+        if registrar is not None:
+            registrar.append(list(args))
+        if "--dump-single-json" in args:
+            return subprocess.CompletedProcess(args, 0, json.dumps(info), "")
+        pasta = _destino(args)
+        if "--extract-audio" in args:
+            (pasta / "6718335390845095173.wav").write_bytes(b"RIFF")
+        else:  # slideshow: uma miniatura por item
+            for i, _ in enumerate(info["entries"], start=1):
+                (pasta / f"{i:02d}.jpg").write_bytes(b"\xff\xd8")
+        return subprocess.CompletedProcess(args, 0, "", "")
+    return executar
+
+
+def fake_falha(fixture):
+    stderr = (FIXTURES / fixture).read_text()
+    return lambda args, **_: subprocess.CompletedProcess(args, 1, "", stderr)
+
+
+def test_video_vira_audio_extraido(tmp_path, cfg):
+    m = midia.baixar(URL, tmp_path, cfg, executar=fake_ytdlp("ytdlp_video.json"))
+    assert isinstance(m, midia.Video)
+    assert m.caminho_audio.suffix == ".wav"
+    assert m.caminho_audio.exists()
+    assert m.legenda == "receita de frango com curry 🍛"
+    assert m.duracao_s == 600
+
+
+def test_audio_sai_em_16khz_mono_e_sem_cookies(tmp_path, cfg):
+    chamadas = []
+    midia.baixar(URL, tmp_path, cfg, executar=fake_ytdlp("ytdlp_video.json", registrar=chamadas))
+    baixa = " ".join(next(c for c in chamadas if "--extract-audio" in c))
+    assert "--audio-format wav" in baixa
+    assert "-ar 16000 -ac 1" in baixa
+    assert not any("cookie" in " ".join(c).lower() for c in chamadas)
+
+
+def test_slideshow_vira_lista_de_imagens(tmp_path, cfg):
+    m = midia.baixar(URL, tmp_path, cfg, executar=fake_ytdlp("ytdlp_slideshow.json"))
+    assert isinstance(m, midia.Slideshow)
+    assert len(m.imagens) == 4
+    assert all(i.exists() for i in m.imagens)
+    assert m.legenda.startswith("receita de bolo de cenoura")
+
+
+def test_slideshow_respeita_o_maximo_de_imagens(tmp_path, cfg):
+    cfg.max_imagens = 2
+    m = midia.baixar(URL, tmp_path, cfg, executar=fake_ytdlp("ytdlp_slideshow.json"))
+    assert len(m.imagens) == 2
+
+
+def test_slideshow_do_tiktok_so_com_audio_falha_com_clareza(tmp_path, cfg):
+    info = json.loads((FIXTURES / "ytdlp_video.json").read_text())
+    info["formats"] = [f for f in info["formats"] if f["vcodec"] == "none"]
+    executar = lambda args, **_: subprocess.CompletedProcess(args, 0, json.dumps(info), "")
+    with pytest.raises(midia.FalhaDownload) as e:
+        midia.baixar(URL, tmp_path, cfg, executar=executar)
+    assert e.value.permanente is True
+    assert "slideshow" in e.value.mensagem
+
+
+def test_video_longo_demais_e_recusado_antes_de_baixar(tmp_path, cfg):
+    cfg.duracao_maxima_s = 900
+    chamadas = []
+    with pytest.raises(midia.FalhaDownload) as e:
+        midia.baixar(URL, tmp_path, cfg, executar=fake_ytdlp("ytdlp_video.json", duration=5400, registrar=chamadas))
+    assert e.value.permanente is True
+    assert "90 min" in e.value.mensagem or "duração" in e.value.mensagem
+    assert not any("--extract-audio" in " ".join(c) for c in chamadas)
+    assert len(chamadas) == 1
+
+
+def test_video_no_limite_exato_e_aceito(tmp_path, cfg):
+    cfg.duracao_maxima_s = 900
+    m = midia.baixar(URL, tmp_path, cfg, executar=fake_ytdlp("ytdlp_video.json", duration=900))
+    assert isinstance(m, midia.Video)
+
+
+@pytest.mark.parametrize("stderr,permanente", [
+    ("ERROR: [TikTok] 123: Video not available", True),
+    ("ERROR: This post is private", True),
+    ("ERROR: Unable to download webpage: <urlopen error timed out>", False),
+    ("ERROR: HTTP Error 429: Too Many Requests", False),
+    ("ERROR: [TikTok] 7001934543861059846: Your IP address is blocked from accessing this post", False),
+    ("ERROR: algo que ninguém previu", False),
+])
+def test_classificacao_de_falha(stderr, permanente):
+    assert midia.e_permanente(stderr) is permanente
+
+
+def test_falha_do_ytdlp_vira_excecao_com_a_mensagem_dele(tmp_path, cfg):
+    with pytest.raises(midia.FalhaDownload) as e:
+        midia.baixar(URL, tmp_path, cfg, executar=fake_falha("ytdlp_privado.txt"))
+    assert e.value.permanente is True
+    assert "private" in e.value.mensagem
+    assert "impersonat" not in e.value.mensagem  # só a linha ERROR, sem o ruído de WARNING
+
+
+@pytest.mark.rede
+def test_baixa_um_tiktok_publico_de_verdade(tmp_path, cfg):
+    m = midia.baixar(URL_PUBLICA_CONHECIDA, tmp_path, cfg)
+    assert isinstance(m, (midia.Video, midia.Slideshow))

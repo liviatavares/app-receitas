@@ -1,0 +1,113 @@
+"""Download e identificação da mídia de um link, via yt-dlp. Só o que é público: sem cookies."""
+import json
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from worker.config import Config
+
+# Trechos de stderr que não melhoram tentando de novo. O que não casar é transitório:
+# errar para transitório custa uma tentativa, errar para permanente custa a receita.
+_PERMANENTES = (
+    "video not available",
+    "this video is unavailable",
+    "is private",
+    "has been removed",
+    "does not exist",
+    "unsupported url",
+    "there is no video in this post",
+    "empty media response",
+    "login required",
+    "requires login",
+    "--cookies",
+)
+
+
+@dataclass
+class Video:
+    caminho_audio: Path
+    legenda: str | None
+    duracao_s: float
+
+
+@dataclass
+class Slideshow:
+    imagens: list[Path]
+    legenda: str | None
+
+
+class FalhaDownload(Exception):
+    def __init__(self, mensagem: str, permanente: bool):
+        super().__init__(mensagem)
+        self.mensagem = mensagem
+        self.permanente = permanente
+
+
+def e_permanente(stderr: str) -> bool:
+    baixo = stderr.lower()
+    return any(trecho in baixo for trecho in _PERMANENTES)
+
+
+def _falha(stderr: str) -> FalhaDownload:
+    erros = [l.strip() for l in stderr.splitlines() if l.strip().startswith("ERROR")]
+    mensagem = erros[-1] if erros else (stderr.strip() or "yt-dlp falhou sem mensagem")
+    return FalhaDownload(mensagem, e_permanente(stderr))
+
+
+def _tem_video(info: dict) -> bool:
+    return any(f.get("vcodec") not in (None, "none") for f in info.get("formats") or [])
+
+
+def baixar(url: str, destino: Path, cfg: Config, *, executar=subprocess.run) -> Video | Slideshow:
+    base = [sys.executable, "-m", "yt_dlp", "--no-warnings"]  # o yt-dlp do mesmo venv, sem depender do PATH
+    modelo = str(destino / "%(autonumber)s.%(ext)s")
+
+    # Passada 1: só metadados. Duração, legenda e formato decidem tudo antes de baixar.
+    r = executar([*base, "--dump-single-json", "--no-download", url], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise _falha(r.stderr)
+    try:
+        info = json.loads(r.stdout)
+    except json.JSONDecodeError:
+        raise FalhaDownload("yt-dlp devolveu metadados ilegíveis", permanente=False)
+    legenda = info.get("description") or None
+
+    if info.get("_type") == "playlist":  # carrossel: cada item é uma imagem
+        r = executar(
+            [*base, "--skip-download", "--write-thumbnail", "--convert-thumbnails", "jpg", "-o", modelo, url],
+            capture_output=True, text=True,
+        )
+        if r.returncode != 0:
+            raise _falha(r.stderr)
+        imagens = sorted(destino.glob("*.jpg"))[: cfg.max_imagens]
+        if not imagens:
+            raise FalhaDownload("o carrossel não rendeu nenhuma imagem", permanente=False)
+        return Slideshow(imagens, legenda)
+
+    if not _tem_video(info):
+        # O yt-dlp só expõe o áudio de um slideshow do TikTok; as imagens não vêm.
+        raise FalhaDownload(
+            "slideshow do TikTok: o yt-dlp só entrega o áudio, não as imagens", permanente=True
+        )
+
+    duracao = info.get("duration") or 0
+    if duracao > cfg.duracao_maxima_s:
+        raise FalhaDownload(
+            f"vídeo longo demais: duração de {duracao / 60:.0f} min, o máximo é "
+            f"{cfg.duracao_maxima_s / 60:.0f} min",
+            permanente=True,
+        )
+
+    # Passada 2: o download, já como WAV 16 kHz mono (o que o Whisper quer).
+    r = executar(
+        [*base, "--extract-audio", "--audio-format", "wav", "--postprocessor-args", "-ar 16000 -ac 1",
+         "-o", modelo, url],
+        capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        raise _falha(r.stderr)
+    audios = sorted(destino.glob("*.wav"))
+    if not audios:
+        raise FalhaDownload("o yt-dlp terminou sem gerar o áudio", permanente=False)
+    return Video(audios[0], legenda, float(duracao))
