@@ -28,6 +28,7 @@ REPETICOES = int(os.environ.get("RECEITAS_LLM_REPETICOES", "5"))
 TEMPERATURA = float(os.environ.get("RECEITAS_LLM_TEMPERATURA", "0.7"))
 RODADAS = pytest.mark.parametrize("rodada", range(REPETICOES))
 ESTRITO = os.environ.get("RECEITAS_LLM_ESTRITO") == "1"  # raw_text obrigatorio na gramatica
+LIMITES = {"tags": 8, "ingredients": 40} if os.environ.get("RECEITAS_LLM_LIMITES") == "1" else None
 KG = {"kg", "kgs", "quilo", "quilos", "quilograma", "quilogramas"}
 
 
@@ -49,7 +50,7 @@ def rodar(cfg, llama_compartilhado, request):
         cliente = None
         if llama_compartilhado is not None:
             cliente = ClienteLocal(llama=llama_compartilhado, temperatura=TEMPERATURA, semente=rodada,
-                                   schema_estrito=ESTRITO)
+                                   schema_estrito=ESTRITO, limites_de_lista=LIMITES)
         t0 = time.perf_counter()
         r = extracao.extrair(texto=fonte, imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
                              idioma="pt", cliente=cliente)
@@ -69,7 +70,7 @@ def _registrar(caso, rodada, fonte, r, segundos):
         "raw_text_existe_na_fonte": medicao.citacao_na_fonte(i.raw_text, fonte),
     } for i in r.ingredients if i.quantity is not None]
     linha = {"modelo": Path(os.environ.get("RECEITAS_MODELO_GGUF", "anthropic")).name, "caso": caso,
-             "rodada": rodada, "temperatura": TEMPERATURA, "estrito": ESTRITO, "segundos": round(segundos, 2),
+             "rodada": rodada, "temperatura": TEMPERATURA, "estrito": ESTRITO, "limites": bool(LIMITES), "segundos": round(segundos, 2),
              "fonte": fonte, "saida": r.model_dump(), "com_quantidade": observacoes}
     with open(destino, "a") as f:
         f.write(json.dumps(linha, ensure_ascii=False) + "\n")

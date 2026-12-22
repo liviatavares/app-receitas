@@ -173,3 +173,18 @@ def test_por_padrao_o_schema_e_o_do_pydantic(cfg):
     llama = _LlamaFalso()
     _extrair(llama, cfg, texto="...")
     assert "raw_text" not in _schema_enviado(llama)["$defs"]["IngredienteExtraido"]["required"]
+
+
+def test_limites_de_lista_viram_maxitems_no_schema_do_modelo(cfg):
+    """Sem teto, um array na gramatica pode nao terminar nunca (o Gemma 3 repetiu tags ate o limite de tokens)."""
+    llama = _LlamaFalso()
+    extracao.extrair(texto="...", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
+                     cliente=ClienteLocal(llama=llama, limites_de_lista={"tags": 8, "ingredients": 40}))
+    props = _schema_enviado(llama)["properties"]
+    assert props["tags"]["maxItems"] == 8 and props["ingredients"]["maxItems"] == 40
+
+
+def test_sem_limites_de_lista_o_schema_nao_tem_maxitems(cfg):
+    llama = _LlamaFalso()
+    _extrair(llama, cfg, texto="...")
+    assert "maxItems" not in _schema_enviado(llama)["properties"]["tags"]

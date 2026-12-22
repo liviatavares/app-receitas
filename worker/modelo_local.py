@@ -53,12 +53,14 @@ class _Mensagens:
 
 class ClienteLocal:
     def __init__(self, *, llama=None, caminho: Path | None = None, temperatura: float = 0.0,
-                 semente: int = 0, schema_estrito: bool = False, n_ctx: int = 8192, n_threads: int | None = None):
+                 semente: int = 0, schema_estrito: bool = False,
+                 limites_de_lista: dict[str, int] | None = None, n_ctx: int = 8192, n_threads: int | None = None):
         self._llama = llama
         self._caminho = caminho
         self._temperatura = temperatura
         self._semente = semente
         self._schema_estrito = schema_estrito
+        self._limites_de_lista = limites_de_lista or {}
         self._n_ctx = n_ctx
         self._n_threads = n_threads or os.cpu_count() or 4
         self.ultima_resposta: RespostaLocal | None = None
@@ -82,6 +84,9 @@ class ClienteLocal:
             ing = schema["$defs"]["IngredienteExtraido"]
             ing["required"] = sorted({*ing.get("required", []), "raw_text"})
             ing["properties"]["raw_text"] = {"type": "string", "title": "Raw Text"}
+        # Teto de itens por lista (campo -> maximo): evita array que a gramatica nunca fecha.
+        for campo, maximo in self._limites_de_lista.items():
+            schema["properties"][campo]["maxItems"] = maximo
         return schema
 
     def _pedir(self, system: str, pedido: str, output_format, max_tokens: int):
