@@ -64,9 +64,9 @@ test("home: as três faixas, busca e filtro por etiqueta", async ({ page }) => {
   vigiar(page);
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { name: /DÁ PRA FAZER AGORA/ })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /FALTA 1 COISA/ })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /FALTA 2 OU MAIS/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /dá pra fazer agora/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /falta 1 coisa/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /falta 2 ou mais/i })).toBeVisible();
 
   // Uma receita cujos ingredientes estão todos na despensa ou nos básicos.
   await expect(page.getByRole("link", { name: /Omelete de queijo/ })).toBeVisible();
@@ -226,7 +226,7 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   // Agora ela está pending e fora do ranking: tem de continuar alcançável pela home,
   // na seção "Precisam de você", assim como a receita cujo download falhou.
   await page.goto("/");
-  const precisam = page.locator("section").filter({ has: page.getByRole("heading", { name: /PRECISAM DE VOCÊ/ }) });
+  const precisam = page.locator("section").filter({ has: page.getByRole("heading", { name: /precisam de você/i }) });
   await expect(precisam).toBeVisible();
   await expect(precisam.getByRole("link", { name: "vm.tiktok.com/ZMabcdef/" })).toBeVisible();
   await precisam.getByRole("link", { name: "Arroz de forno com queijo" }).click();

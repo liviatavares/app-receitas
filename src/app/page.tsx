@@ -83,19 +83,19 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
       </form>
 
       <section>
-        <h2>DÁ PRA FAZER AGORA ({g.agora.length})</h2>
+        <h2>Dá pra fazer agora ({g.agora.length})</h2>
         {g.agora.length === 0 ? <p>Nada por enquanto.</p> : <Faixa linhas={g.agora} mostrarFalta={false} />}
       </section>
 
       <section>
-        <h2>FALTA 1 COISA ({g.falta1.length})</h2>
+        <h2>Falta 1 coisa ({g.falta1.length})</h2>
         {g.falta1.length === 0 ? <p>Nada por enquanto.</p> : <Faixa linhas={g.falta1} mostrarFalta />}
       </section>
 
       <section>
         <details>
           <summary>
-            <h2>FALTA 2 OU MAIS ({g.falta2mais.length})</h2> [ver]
+            <h2>Falta 2 ou mais ({g.falta2mais.length})</h2>
           </summary>
           {g.falta2mais.length === 0 ? <p>Nada por enquanto.</p> : <Faixa linhas={g.falta2mais} mostrarFalta />}
         </details>
@@ -103,7 +103,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
 
       {atencao.length > 0 && (
         <section>
-          <h2>PRECISAM DE VOCÊ ({atencao.length})</h2>
+          <h2>Precisam de você ({atencao.length})</h2>
           <p><small>Receitas que ainda não têm ingredientes. Abra para ver o vídeo ou colar a transcrição.</small></p>
           <ul>
             {atencao.map((r) => (

@@ -8,29 +8,33 @@
  */
 
 :root {
-  --bg: #fcfcfb;
+  --bg: #faf7f2;
   --superficie: #ffffff;
   --fg: #1b1a17;
   --suave: #5f5b54;
-  --linha: #e2ded6;
+  --linha: #e7e1d7;
   --acento: #7a4b1e;
-  --acento-fraco: #f3ebe1;
+  --acento-fraco: #f6eee4;
   --alerta: #8a4b2a;
   --alerta-fraco: #fdf1e8;
-  --raio: 10px;
+  --raio: 14px;
+  --raio-pequeno: 10px;
+  /* Sombra rasa: separa o cartão do fundo sem fingir profundidade. */
+  --sombra: 0 1px 2px rgb(27 26 23 / 4%), 0 1px 8px rgb(27 26 23 / 4%);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #15140f;
-    --superficie: #1d1c16;
+    --superficie: #1f1e17;
     --fg: #ece8e0;
     --suave: #a9a296;
-    --linha: #332f27;
+    --linha: #35312a;
     --acento: #e0b088;
     --acento-fraco: #2a241c;
     --alerta: #e8a97f;
     --alerta-fraco: #2b1f17;
+    --sombra: none;
   }
 
   html {
@@ -65,9 +69,29 @@ body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   /* 17px: no iOS, campo com menos de 16px faz a tela dar zoom ao focar. */
   font-size: 17px;
-  line-height: 1.5;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Resposta ao toque. Quem pediu menos animação não recebe nenhuma. */
+a,
+button,
+input,
+textarea,
+summary,
+label:has(input[type="checkbox"]) {
+  transition: background-color 0.15s ease, border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }
 
 /* ---- navegação ---- */
@@ -75,7 +99,7 @@ body {
 nav {
   display: flex;
   gap: 4px;
-  padding: 6px 10px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--linha);
   background: var(--superficie);
   position: sticky;
@@ -85,16 +109,21 @@ nav {
 }
 
 nav a {
-  padding: 10px 12px;
-  border-radius: var(--raio);
+  padding: 10px 14px;
+  border-radius: 999px;
   color: var(--suave);
   text-decoration: none;
   white-space: nowrap;
   font-size: 0.95rem;
 }
 
-nav a[aria-current="page"] {
+nav a:hover {
   color: var(--fg);
+  background: var(--acento-fraco);
+}
+
+nav a[aria-current="page"] {
+  color: var(--acento);
   background: var(--acento-fraco);
   font-weight: 600;
 }
@@ -105,30 +134,34 @@ main {
   width: 100%;
   max-width: 34rem;
   margin: 0 auto;
-  padding: 16px 16px 64px;
+  padding: 22px 16px 72px;
 }
 
 main > section {
-  margin-bottom: 28px;
+  margin-bottom: 32px;
 }
 
 h1 {
-  font-size: 1.5rem;
-  line-height: 1.25;
-  margin: 8px 0 20px;
+  font-size: 1.7rem;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  margin: 4px 0 22px;
 }
 
+/* Título de faixa em caixa alta cinzenta parece painel de empresa. Em caixa
+   normal, escuro, com um filete de acento, parece alguém falando com ela. */
 h2 {
-  margin: 28px 0 10px;
-  font-size: 0.8rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--suave);
+  margin: 30px 0 12px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--fg);
+  padding-left: 10px;
+  border-left: 3px solid var(--acento);
 }
 
 h3 {
   font-size: 1rem;
-  margin: 20px 0 8px;
+  margin: 22px 0 8px;
 }
 
 p {
@@ -138,7 +171,7 @@ p {
 small {
   color: var(--suave);
   font-size: 0.85rem;
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 a {
@@ -149,20 +182,24 @@ a {
 
 /* ---- listas de receita, despensa, básicos, fila ---- */
 
+/* Cartão por linha, no lugar do fio de cabelo entre uma e outra: alvo de toque
+   maior, e a vista separa os itens sem precisar procurar a divisória. */
 ul {
   list-style: none;
   padding: 0;
   margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 li {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--linha);
+  padding: 14px;
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: var(--raio);
+  box-shadow: var(--sombra);
   overflow-wrap: anywhere;
-}
-
-li:last-child {
-  border-bottom: 0;
 }
 
 /* Linha de receita: título em cima, falta embaixo. */
@@ -174,6 +211,7 @@ li a {
 
 li a:hover,
 li a:focus-visible {
+  color: var(--acento);
   text-decoration: underline;
 }
 
@@ -183,7 +221,7 @@ label {
   display: inline-block;
   font-size: 0.85rem;
   color: var(--suave);
-  margin-bottom: 2px;
+  margin-bottom: 3px;
 }
 
 input[type="text"],
@@ -192,18 +230,30 @@ input[type="search"],
 input:not([type]),
 textarea {
   width: 100%;
-  padding: 11px 12px;
+  padding: 12px 13px;
   margin: 2px 0 10px;
   font: inherit;
   color: var(--fg);
   background: var(--superficie);
   border: 1px solid var(--linha);
-  border-radius: var(--raio);
+  border-radius: var(--raio-pequeno);
+}
+
+input[type="text"]:hover,
+input[type="email"]:hover,
+input[type="search"]:hover,
+input:not([type]):hover,
+textarea:hover {
+  border-color: var(--suave);
 }
 
 textarea {
   resize: vertical;
   min-height: 7rem;
+  /* O `rows` do HTML deixava a caixa de colar links mais alta que a tela do
+     celular: ela colava e tinha de rolar para achar o botão. Continua crescendo
+     pela alça se ela quiser. */
+  max-height: 45vh;
 }
 
 input:focus-visible,
@@ -227,27 +277,35 @@ label:has(input[type="checkbox"]) {
   align-items: center;
   gap: 6px;
   margin: 0 6px 6px 0;
-  padding: 7px 12px;
+  padding: 8px 13px;
   color: var(--fg);
   font-size: 0.9rem;
   border: 1px solid var(--linha);
   border-radius: 999px;
+  background: var(--superficie);
   white-space: nowrap;
+  cursor: pointer;
 }
 
 label:has(input[type="checkbox"]:checked) {
   background: var(--acento-fraco);
   border-color: var(--acento);
+  color: var(--acento);
+  font-weight: 600;
 }
 
 button {
-  padding: 11px 16px;
+  padding: 12px 17px;
   font: inherit;
   color: var(--fg);
   background: var(--superficie);
   border: 1px solid var(--linha);
-  border-radius: var(--raio);
+  border-radius: var(--raio-pequeno);
   cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--suave);
 }
 
 button[type="submit"] {
@@ -257,13 +315,18 @@ button[type="submit"] {
   font-weight: 600;
 }
 
+button[type="submit"]:hover:not(:disabled) {
+  filter: brightness(1.12);
+  border-color: var(--acento);
+}
+
 /* Remover, salvar, tentar de novo: dentro de uma linha ninguém grita.
    Precisa ser mais específico que `button[type="submit"]` para vencê-lo. */
 li button[type="submit"],
 li button,
 button[aria-pressed],
 section[role="group"] button {
-  padding: 8px 12px;
+  padding: 8px 13px;
   font-size: 0.9rem;
   color: var(--fg);
   background: var(--superficie);
@@ -275,6 +338,7 @@ section[role="group"] button {
 button[aria-pressed="true"] {
   background: var(--acento-fraco);
   border-color: var(--acento);
+  color: var(--acento);
   font-weight: 600;
 }
 
@@ -282,9 +346,10 @@ button[aria-pressed="true"] {
 
 [role="status"],
 [role="alert"] {
-  padding: 10px 12px;
+  margin: 12px 0;
+  padding: 12px 14px;
   border: 1px solid var(--linha);
-  border-radius: var(--raio);
+  border-radius: var(--raio-pequeno);
   background: var(--superficie);
   font-size: 0.92rem;
 }
@@ -298,7 +363,7 @@ button[aria-pressed="true"] {
 /* ---- "você quis dizer…?" ---- */
 
 section[role="group"] {
-  padding: 14px;
+  padding: 15px;
   margin-top: 12px;
   border: 1px solid var(--acento);
   border-radius: var(--raio);
@@ -320,6 +385,9 @@ details > summary {
 
 details > summary h2 {
   display: inline;
+  /* Dentro do resumo o filete atrapalha o triângulo do details. */
+  border-left: 0;
+  padding-left: 0;
 }
 
 /* ---- classes, só onde o elemento sozinho não diz o bastante ---- */
@@ -334,7 +402,7 @@ details > summary h2 {
 
 /* O que falta é a informação que ela lê no supermercado. */
 .falta {
-  margin-top: 2px;
+  margin-top: 3px;
   color: var(--alerta);
   font-weight: 600;
 }
@@ -347,9 +415,9 @@ details > summary h2 {
 
 /* Quantidade e unidade, lado a lado. */
 input.curto {
+  flex: 0 0 6rem;
   width: 6rem;
   display: inline-block;
-  margin-right: 6px;
 }
 
 /* Modo de preparo veio com quebras de linha da fonte. */
@@ -366,10 +434,39 @@ main.login {
   margin-top: 12vh;
 }
 
-/* Dois formulários irmãos numa linha (salvar e remover) ficam lado a lado. */
+/* Linha de ingrediente da tela de receita: o formulário é uma fieira que quebra
+   sozinha, em vez de empilhar cada controle numa linha própria. Antes, quatro
+   ingredientes ocupavam quatro telas de rolagem. */
 li form {
-  display: inline-block;
-  margin: 4px 8px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+/* O texto do ingrediente é o que ela lê: fica sozinho na primeira linha. */
+li form > input[name="raw_text"] {
+  flex: 1 1 100%;
+}
+
+/* Dentro do cartão, a margem de respiro dos campos vira o `gap` do flex. */
+li input[type="text"],
+li input[type="search"],
+li input:not([type]) {
+  margin: 0;
+}
+
+li label:has(input[type="checkbox"]) {
+  margin: 0;
+}
+
+/* Salvar e Remover são irmãos de formulários diferentes, então a quebra de linha
+   entre eles é inevitável sem mexer no HTML. Jogando o segundo para a direita, a
+   quebra vira leitura: ação principal à esquerda, destrutiva longe do polegar. */
+li > form + form {
+  margin-top: 6px;
+  justify-content: flex-end;
 }
 
 .item form {
