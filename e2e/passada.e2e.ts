@@ -240,7 +240,7 @@ test("importar: colar links, repetidos, ignorados e retentar", async ({ page }) 
   await page.goto("/importar");
 
   await expect(page.getByRole("heading", { name: "Pendentes", exact: false })).toBeVisible();
-  await expect(page.getByRole("alert")).toContainText(/worker precisa rodar/);
+  await expect(page.locator('p[role="alert"]')).toContainText(/worker precisa rodar/);
 
   const id = Date.now();
   const novo = `https://tiktok.com/@cozinha/video/${id}`; // forma canônica, a que a tela mostra
