@@ -13,6 +13,22 @@ export type Linha = {
 
 export type Grupos = { agora: Linha[]; falta1: Linha[]; falta2mais: Linha[] };
 
+/** Só complete/incomplete com ingrediente obrigatório entram no ranking. */
+function rankeavel(r: Linha): boolean {
+  return r.required_count > 0 && (r.status === "complete" || r.status === "incomplete");
+}
+
+/**
+ * O complemento exato de `agruparPorDistancia`: as receitas que o ranking deixa de
+ * fora (download falhou, extração vazia, voltou para a fila, ainda processando).
+ * Existem no banco e só são alcançáveis por aqui; sem esta lista elas ficam
+ * invisíveis, justamente as que pedem atenção dela (spec 4: receita não extraída
+ * fica visivelmente incompleta, com link para o vídeo).
+ */
+export function precisamDeVoce(rows: Linha[]): Linha[] {
+  return rows.filter((r) => !rankeavel(r));
+}
+
 /**
  * Agrupa por distância. Filtra ANTES de agrupar: receita sem ingrediente nenhum
  * tem missing_count 0 e apareceria em "dá pra fazer agora" sem que o sistema
@@ -21,8 +37,7 @@ export type Grupos = { agora: Linha[]; falta1: Linha[]; falta2mais: Linha[] };
 export function agruparPorDistancia(rows: Linha[]): Grupos {
   const g: Grupos = { agora: [], falta1: [], falta2mais: [] };
   for (const r of rows) {
-    if (r.required_count <= 0) continue;
-    if (r.status !== "complete" && r.status !== "incomplete") continue;
+    if (!rankeavel(r)) continue;
     if (r.missing_count === 0) g.agora.push(r);
     else if (r.missing_count === 1) g.falta1.push(r);
     else g.falta2mais.push(r);

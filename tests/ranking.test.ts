@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { withDb, seedCenario, distances, byTitle } from "./helpers/db";
-import { agruparPorDistancia, filtrar } from "@/lib/ranking";
+import { agruparPorDistancia, filtrar, precisamDeVoce, type Linha } from "@/lib/ranking";
 
 const todosOsTitulos = (g: ReturnType<typeof agruparPorDistancia>) =>
   [...g.agora, ...g.falta1, ...g.falta2mais].map((r) => r.title);
@@ -80,5 +80,38 @@ describe("ranking por distância", () => {
       // title_norm tem de ter perdido o acento; se unaccent falhar, é aqui que grita
       expect(byTitle(rows, "Nhoque de abóbora").title_norm).toBe("nhoque de abobora");
       expect(filtrar(rows, { buscaNormalizada: "abobora" }).map((x) => x.title)).toEqual(["Nhoque de abóbora"]);
+    }));
+});
+
+describe("precisamDeVoce: o que o ranking deixa de fora continua alcançável", () => {
+  const base = {
+    title: "x", title_norm: "x", tags: [], required_count: 2, missing_count: 0,
+    missing_names: [], no_list_hits: [],
+  };
+  const linha = (recipe_id: string, status: Linha["status"], required_count = 2): Linha =>
+    ({ ...base, recipe_id, status, required_count });
+
+  it("lista failed, pending, processing e complete/incomplete sem ingredientes; não lista o que está no ranking", () => {
+    const rows = [
+      linha("ok-complete", "complete"), linha("ok-incomplete", "incomplete"),
+      linha("falhou", "failed", 0), linha("fila", "pending"), linha("extraindo", "processing"),
+      linha("vazia-complete", "complete", 0), linha("vazia-incomplete", "incomplete", 0),
+    ];
+    expect(precisamDeVoce(rows).map((r) => r.recipe_id)).toEqual([
+      "falhou", "fila", "extraindo", "vazia-complete", "vazia-incomplete",
+    ]);
+  });
+
+  it("é o complemento exato do ranking: toda receita do banco aparece em um lado e só em um", () =>
+    withDb(async () => {
+      await seedCenario();
+      const rows = await distances();
+      const g = agruparPorDistancia(rows);
+      const noRanking = [...g.agora, ...g.falta1, ...g.falta2mais].map((r) => r.recipe_id);
+      const fora = precisamDeVoce(rows).map((r) => r.recipe_id);
+      expect([...noRanking, ...fora].sort()).toEqual(rows.map((r) => r.recipe_id).sort());
+      expect(fora.map((id) => rows.find((r) => r.recipe_id === id)!.title)).toEqual(
+        expect.arrayContaining(["Receita vazia", "Receita quebrada"]),
+      );
     }));
 });

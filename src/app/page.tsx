@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getDb } from "@/lib/supabase/db";
 import { avisosDeNomes } from "@/lib/avisos";
-import { agruparPorDistancia, filtrar, type Linha } from "@/lib/ranking";
+import { agruparPorDistancia, filtrar, precisamDeVoce, type Linha } from "@/lib/ranking";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +11,13 @@ async function normalizar(termo: string): Promise<string> {
   const { data, error } = await getDb().rpc("normalize_ingredient", { t: termo });
   if (error) throw new Error(`normalize_ingredient: ${error.message}`);
   return (data ?? "") as string;
+}
+
+function motivo(r: Linha): string {
+  if (r.status === "failed") return "não consegui extrair";
+  if (r.status === "pending") return "na fila de extração";
+  if (r.status === "processing") return "sendo extraída";
+  return "sem ingredientes";
 }
 
 function Faixa({ linhas, mostrarFalta }: { linhas: Linha[]; mostrarFalta: boolean }) {
@@ -49,7 +56,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   if (dist.error) throw new Error(`recipe_distances: ${dist.error.message}`);
   if (tags.error) throw new Error(`tags: ${tags.error.message}`);
 
-  const g = agruparPorDistancia(filtrar((dist.data ?? []) as Linha[], { etiquetas, buscaNormalizada: buscaNorm }));
+  const todas = (dist.data ?? []) as Linha[];
+  const g = agruparPorDistancia(filtrar(todas, { etiquetas, buscaNormalizada: buscaNorm }));
+  // Sem filtro de etiqueta: a receita que falhou não tem etiqueta e sumiria justo aqui.
+  const atencao = precisamDeVoce(filtrar(todas, { buscaNormalizada: buscaNorm }));
 
   return (
     <main style={{ maxWidth: 480, margin: "0 auto", padding: 16 }}>
@@ -91,6 +101,21 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
           {g.falta2mais.length === 0 ? <p>Nada por enquanto.</p> : <Faixa linhas={g.falta2mais} mostrarFalta />}
         </details>
       </section>
+
+      {atencao.length > 0 && (
+        <section>
+          <h2>PRECISAM DE VOCÊ ({atencao.length})</h2>
+          <p><small>Receitas que ainda não têm ingredientes. Abra para ver o vídeo ou colar a transcrição.</small></p>
+          <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+            {atencao.map((r) => (
+              <li key={r.recipe_id} style={{ padding: "8px 0", borderBottom: "1px solid #8884" }}>
+                <Link href={`/receita/${r.recipe_id}`}><strong>{r.title}</strong></Link>{" "}
+                <small>({motivo(r)})</small>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </main>
   );
 }

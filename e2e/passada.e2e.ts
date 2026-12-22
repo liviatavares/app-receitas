@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { FALHADA_NA_FILA, JA_RECEITA, NA_FILA, SERVICE, SUPABASE, VIDEO_INCOMPLETA } from "./cenario";
+import { FALHADA_NA_FILA, JA_RECEITA, NA_FILA, SERVICE, SUPABASE } from "./cenario";
 
 /**
  * A passada de navegador. Os testes de integração (Vitest) cobrem as ações do
@@ -13,17 +13,6 @@ import { FALHADA_NA_FILA, JA_RECEITA, NA_FILA, SERVICE, SUPABASE, VIDEO_INCOMPLE
 
 
 test.describe.configure({ mode: "serial" });
-
-/** Id de uma receita pelo source_url (a home não lista receita fora de complete/incomplete). */
-async function idDaReceita(sourceUrl: string): Promise<string> {
-  const r = await fetch(
-    `${SUPABASE}/rest/v1/recipes?select=id&source_url=eq.${encodeURIComponent(sourceUrl)}`,
-    { headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` } },
-  );
-  const [linha] = await r.json();
-  if (!linha) throw new Error(`receita não encontrada: ${sourceUrl}`);
-  return linha.id as string;
-}
 
 /** Garante uma linha falhada na fila (a passada anterior pode tê-la retentado). */
 async function garantirFalhada() {
@@ -186,10 +175,10 @@ test("ajustes: básicos presumidos e no-list", async ({ page }) => {
 
 test("receita: etiqueta, correção manual e transcrição colada", async ({ page }) => {
   vigiar(page);
-  // Vai direto pela URL: depois de uma transcrição colada a receita fica
-  // `pending` e some de todas as telas — é o achado "Precisam de você" da
-  // revisão final, e é o que impede chegar aqui pela home.
-  await page.goto(`/receita/${await idDaReceita(VIDEO_INCOMPLETA)}`);
+  // Chega pela home, como ela chegaria. (Depois de uma transcrição colada a
+  // receita sai do ranking; a seção "Precisam de você" é o que a mantém alcançável.)
+  await page.goto("/");
+  await page.getByRole("link", { name: "Arroz de forno com queijo" }).click();
   await expect(page.getByRole("heading", { name: "Arroz de forno com queijo", level: 1 })).toBeVisible();
   await expect(page.getByRole("link", { name: "Ver vídeo original" })).toBeVisible();
 
@@ -224,7 +213,18 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   // Colar transcrição: vai para a fila do worker, não vira receita na hora.
   await page.getByLabel("Transcrição").fill("bate o ovo, mistura com o arroz, leva ao forno");
   await page.getByRole("button", { name: "Enviar transcrição" }).click();
-  await expect(page.getByText(/pendente|fila|worker/i).first()).toBeVisible();
+  // O texto de ajuda da própria seção já diz "fila"; só o aviso de status prova que gravou.
+  await expect(page.locator('p[role="status"]')).toContainText("Na fila de extração");
+
+  // Agora ela está pending e fora do ranking: tem de continuar alcançável pela home,
+  // na seção "Precisam de você", assim como a receita cujo download falhou.
+  await page.goto("/");
+  const precisam = page.locator("section").filter({ has: page.getByRole("heading", { name: /PRECISAM DE VOCÊ/ }) });
+  await expect(precisam).toBeVisible();
+  await expect(precisam.getByRole("link", { name: "vm.tiktok.com/ZMabcdef/" })).toBeVisible();
+  await precisam.getByRole("link", { name: "Arroz de forno com queijo" }).click();
+  await expect(page.getByRole("heading", { name: "Arroz de forno com queijo", level: 1 })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ver vídeo original" })).toBeVisible();
 });
 
 test("importar: colar links, repetidos, ignorados e retentar", async ({ page }) => {
