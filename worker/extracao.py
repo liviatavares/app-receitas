@@ -1,0 +1,87 @@
+"""Extração da receita por LLM. O modelo extrai; nunca escreve."""
+import base64
+from pathlib import Path
+
+import anthropic
+from pydantic import BaseModel
+
+from worker import prompts
+from worker.config import Config
+
+MODELO = "claude-opus-5-5"
+
+_TIPOS_IMAGEM = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+                 ".webp": "image/webp", ".gif": "image/gif"}
+
+
+class IngredienteExtraido(BaseModel):
+    canonical_name: str
+    raw_text: str | None = None
+    quantity: float | None = None
+    unit: str | None = None
+    optional: bool = False
+
+
+class ReceitaExtraida(BaseModel):
+    receita_encontrada: bool
+    title: str | None = None
+    servings: int | None = None
+    instructions: str | None = None
+    ingredients: list[IngredienteExtraido] = []
+    tags: list[str] = []
+
+
+def _bloco_imagem(caminho: Path) -> dict:
+    tipo = _TIPOS_IMAGEM.get(caminho.suffix.lower(), "image/jpeg")
+    dados = base64.standard_b64encode(caminho.read_bytes()).decode("ascii")
+    return {"type": "image", "source": {"type": "base64", "media_type": tipo, "data": dados}}
+
+
+def _texto_do_pedido(texto, legenda, idioma, etiquetas, tem_imagens) -> str:
+    partes = []
+    if idioma:
+        partes.append(f"Idioma detectado da fonte: {idioma}. Extraia nesse idioma, sem traduzir.")
+    partes.append("Etiquetas existentes (lista fechada): " + (", ".join(etiquetas) or "(nenhuma)"))
+    if legenda:
+        partes.append(f"Legenda da publicação:\n{legenda}")
+    if texto:
+        partes.append(f"Transcrição:\n{texto}")
+    if tem_imagens:
+        partes.append("As imagens acima são os slides do carrossel, em ordem.")
+    return "\n\n".join(partes)
+
+
+def extrair(
+    *,
+    texto: str | None,
+    imagens: list[Path] | None,
+    legenda: str | None,
+    cfg: Config,
+    etiquetas: list[str] = (),
+    idioma: str | None = None,
+    cliente=None,
+) -> ReceitaExtraida:
+    """`etiquetas` é o conjunto fechado que existe no banco; `idioma` o detectado pelo Whisper."""
+    imagens = list(imagens or [])[: cfg.max_imagens]
+    if not (texto and texto.strip()) and not imagens:
+        # Só a legenda não basta de propósito: sem áudio útil nem imagem, não gastamos a chamada.
+        return ReceitaExtraida(receita_encontrada=False)
+
+    blocos = [_bloco_imagem(i) for i in imagens]  # imagens antes do texto
+    blocos.append({"type": "text", "text": _texto_do_pedido(texto, legenda, idioma, etiquetas, bool(imagens))})
+
+    cliente = cliente or anthropic.Anthropic()
+    resposta = cliente.messages.parse(
+        model=MODELO,
+        max_tokens=16000,
+        output_format=ReceitaExtraida,
+        output_config={"effort": "medium"},
+        system=prompts.SISTEMA_EXTRACAO,
+        messages=[{"role": "user", "content": blocos}],
+    )
+    resultado = resposta.parsed_output
+
+    # Etiqueta fora do conjunto existente é descartada aqui, não confiada ao modelo.
+    permitidas = set(etiquetas)
+    resultado.tags = [t for t in resultado.tags if t in permitidas]
+    return resultado
