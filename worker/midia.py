@@ -17,7 +17,6 @@ _PERMANENTES = (
     "does not exist",
     "unsupported url",
     "there is no video in this post",
-    "empty media response",
     "login required",
     "requires login",
     "--cookies",
@@ -73,7 +72,9 @@ def baixar(url: str, destino: Path, cfg: Config, *, executar=subprocess.run) -> 
         raise FalhaDownload("yt-dlp devolveu metadados ilegíveis", permanente=False)
     legenda = info.get("description") or None
 
-    if info.get("_type") == "playlist":  # carrossel: cada item é uma imagem
+    if info.get("_type") == "playlist":
+        # NÃO VERIFICADO contra saída real: o Instagram exige login, que o worker não usa.
+        # Desenho lido do extrator: carrossel = playlist, imagem de cada item em `thumbnails`.
         r = executar(
             [*base, "--skip-download", "--write-thumbnail", "--convert-thumbnails", "jpg", "-o", modelo, url],
             capture_output=True, text=True,
@@ -86,12 +87,22 @@ def baixar(url: str, destino: Path, cfg: Config, *, executar=subprocess.run) -> 
         return Slideshow(imagens, legenda)
 
     if not _tem_video(info):
-        # O yt-dlp só expõe o áudio de um slideshow do TikTok; as imagens não vêm.
-        raise FalhaDownload(
-            "slideshow do TikTok: o yt-dlp só entrega o áudio, não as imagens", permanente=True
-        )
+        if info.get("extractor") == "TikTok":
+            # O yt-dlp só expõe o áudio de um slideshow do TikTok; as imagens não vêm.
+            raise FalhaDownload(
+                "slideshow do TikTok: o yt-dlp só entrega o áudio, não as imagens", permanente=True
+            )
+        # Outro site sem formato de vídeo: não sabemos o que é, então tenta de novo.
+        raise FalhaDownload("o yt-dlp não encontrou um formato de vídeo", permanente=False)
 
-    duracao = info.get("duration") or 0
+    if info.get("live_status") in ("is_live", "is_upcoming"):
+        raise FalhaDownload("transmissão ao vivo: não há duração a respeitar", permanente=True)
+
+    # Duração ausente: recusamos (transitório, custa uma tentativa se for falha passageira
+    # do metadado). Aceitar custaria um download sem teto, que é o que a regra existe p/ evitar.
+    duracao = info.get("duration")
+    if duracao is None:
+        raise FalhaDownload("o yt-dlp não informou a duração do vídeo", permanente=False)
     if duracao > cfg.duracao_maxima_s:
         raise FalhaDownload(
             f"vídeo longo demais: duração de {duracao / 60:.0f} min, o máximo é "

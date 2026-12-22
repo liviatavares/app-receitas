@@ -75,6 +75,15 @@ def test_slideshow_vira_lista_de_imagens(tmp_path, cfg):
     assert m.legenda.startswith("receita de bolo de cenoura")
 
 
+def test_slideshow_pede_so_as_miniaturas_em_jpg(tmp_path, cfg):
+    chamadas = []
+    midia.baixar(URL, tmp_path, cfg, executar=fake_ytdlp("ytdlp_slideshow.json", registrar=chamadas))
+    baixa = " ".join(chamadas[-1])
+    assert "--skip-download" in baixa
+    assert "--write-thumbnail" in baixa
+    assert "--convert-thumbnails jpg" in baixa
+
+
 def test_slideshow_respeita_o_maximo_de_imagens(tmp_path, cfg):
     cfg.max_imagens = 2
     m = midia.baixar(URL, tmp_path, cfg, executar=fake_ytdlp("ytdlp_slideshow.json"))
@@ -120,11 +129,69 @@ def test_classificacao_de_falha(stderr, permanente):
     assert midia.e_permanente(stderr) is permanente
 
 
+# Um stderr por fragmento permanente, cada um contendo só ele (apagar um deve quebrar um teste).
+@pytest.mark.parametrize("stderr", [
+    "ERROR: [TikTok] 1: Video not available, status code 10201",
+    "ERROR: [Foo] 1: This video is unavailable",
+    "ERROR: [Foo] 1: This post is private",
+    "ERROR: [Foo] 1: This video has been removed by the uploader",
+    "ERROR: [Foo] 1: This account does not exist",
+    "ERROR: Unsupported URL: https://exemplo.com/x",
+    "ERROR: [Instagram] 1: There is no video in this post",
+    "ERROR: [Foo] 1: Login required to watch this",
+    "ERROR: [Foo] 1: This content requires login",
+    "ERROR: [TikTok] 1: You do not have permission to view this post. Log into an account that has access. Use --cookies-from-browser or --cookies for the authentication.",
+])
+def test_cada_fragmento_permanente_e_reconhecido(stderr):
+    assert midia.e_permanente(stderr) is True
+
+
+def test_resposta_vazia_do_instagram_e_transitoria():
+    # Também vem de limite de taxa/bloqueio de IP, então não pode queimar a receita.
+    assert midia.e_permanente("ERROR: [Instagram] x: Instagram sent an empty media response.") is False
+
+
+def test_live_e_recusada_antes_de_baixar(tmp_path, cfg):
+    info = json.loads((FIXTURES / "ytdlp_video.json").read_text())
+    info.update(live_status="is_live", duration=None)
+    chamadas = []
+    def executar(args, **_):
+        chamadas.append(args)
+        return subprocess.CompletedProcess(args, 0, json.dumps(info), "")
+    with pytest.raises(midia.FalhaDownload) as e:
+        midia.baixar(URL, tmp_path, cfg, executar=executar)
+    assert e.value.permanente is True
+    assert len(chamadas) == 1
+
+
+def test_duracao_ausente_e_recusada_como_transitoria(tmp_path, cfg):
+    info = json.loads((FIXTURES / "ytdlp_video.json").read_text())
+    info["duration"] = None
+    chamadas = []
+    def executar(args, **_):
+        chamadas.append(args)
+        return subprocess.CompletedProcess(args, 0, json.dumps(info), "")
+    with pytest.raises(midia.FalhaDownload) as e:
+        midia.baixar(URL, tmp_path, cfg, executar=executar)
+    assert e.value.permanente is False
+    assert len(chamadas) == 1
+
+
+def test_sem_formato_de_video_fora_do_tiktok_e_transitorio(tmp_path, cfg):
+    info = json.loads((FIXTURES / "ytdlp_video.json").read_text())
+    info["extractor"] = "Generic"
+    info["formats"] = []
+    executar = lambda args, **_: subprocess.CompletedProcess(args, 0, json.dumps(info), "")
+    with pytest.raises(midia.FalhaDownload) as e:
+        midia.baixar(URL, tmp_path, cfg, executar=executar)
+    assert e.value.permanente is False
+
+
 def test_falha_do_ytdlp_vira_excecao_com_a_mensagem_dele(tmp_path, cfg):
     with pytest.raises(midia.FalhaDownload) as e:
         midia.baixar(URL, tmp_path, cfg, executar=fake_falha("ytdlp_privado.txt"))
     assert e.value.permanente is True
-    assert "private" in e.value.mensagem
+    assert "permission to view" in e.value.mensagem
     assert "impersonat" not in e.value.mensagem  # só a linha ERROR, sem o ruído de WARNING
 
 
