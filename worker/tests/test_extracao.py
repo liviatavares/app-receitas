@@ -127,10 +127,19 @@ def test_usa_o_modelo_e_o_esforco_da_spec(fake_cliente, cfg):
         assert proibido not in p
 
 
-def test_sem_texto_e_sem_imagem_nao_chama_a_api(fake_cliente, cfg):
+def test_nada_de_nada_nao_chama_a_api(fake_cliente, cfg):
     c = fake_cliente(None)
-    r = extracao.extrair(texto=None, imagens=None, legenda="so legenda", cfg=cfg, cliente=c)
+    r = extracao.extrair(texto=None, imagens=None, legenda=None, cfg=cfg, cliente=c)
     assert r.receita_encontrada is False and c.chamadas == 0
+
+
+def test_so_legenda_chama_a_api_com_a_legenda_como_unica_fonte(fake_cliente, cfg):
+    """Reel so de musica com a receita na legenda: o curto-circuito nao pode engolir isso."""
+    c = fake_cliente(_vazia())
+    extracao.extrair(texto=None, imagens=None, legenda="200g de frango", cfg=cfg, cliente=c)
+    assert c.chamadas == 1
+    legenda_enviada = _blocos(c)[-1]["text"]
+    assert "200g de frango" in legenda_enviada
 
 
 def test_texto_em_branco_e_sem_imagem_nao_chama_a_api(fake_cliente, cfg):

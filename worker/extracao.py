@@ -63,8 +63,9 @@ def extrair(
 ) -> ReceitaExtraida:
     """`etiquetas` é o conjunto fechado que existe no banco; `idioma` o detectado pelo Whisper."""
     imagens = list(imagens or [])[: cfg.max_imagens]
-    if not (texto and texto.strip()) and not imagens:
-        # Só a legenda não basta de propósito: sem áudio útil nem imagem, não gastamos a chamada.
+    if not (texto and texto.strip()) and not imagens and not (legenda and legenda.strip()):
+        # Só pula a chamada quando não há transcrição útil, imagem nem legenda: a legenda sozinha
+        # pode trazer a receita inteira (Reel só de música).
         return ReceitaExtraida(receita_encontrada=False)
 
     blocos = [_bloco_imagem(i) for i in imagens]  # imagens antes do texto
