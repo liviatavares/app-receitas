@@ -49,3 +49,8 @@ next-env.d.ts
 /test-results/
 /playwright-report/
 /e2e/.auth/
+
+# documentos internos de agente (ficam no disco, fora do versionamento)
+AGENTS.md
+CLAUDE.md
+/docs/superpowers/

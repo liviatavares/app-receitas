@@ -310,9 +310,9 @@ tasks conferem. Mexer nele quebra teste longe daqui; mexa com intenção.
 ### Fluxo de trabalho
 
 TDD, em passos pequenos, com commit frequente: escreve o teste, vê falhar
-pelo motivo certo, implementa, vê passar, commita. O
-[plano](docs/superpowers/plans/2026-12-21-banco-e-app-web.md) traz, por
-task, os arquivos e os testes exatos.
+pelo motivo certo, implementa, vê passar, commita. O plano de
+implementação, com os arquivos e os testes exatos de cada task, fica fora do
+versionamento (`docs/superpowers/`, no `.gitignore`).
 
 ### Mapa das pastas
 
@@ -348,13 +348,11 @@ precise importar.
 
 ## Decisões, e por quê
 
-As duas fontes de verdade deste projeto:
-
-- **[Design](docs/superpowers/specs/2026-12-21-receitas-despensa-design.md)** —
-  o porquê, os objetivos, e principalmente os *anti-objetivos*: as coisas
-  que, se acontecerem, tornam o projeto um fracasso mesmo funcionando.
-- **[Plano de implementação](docs/superpowers/plans/2026-12-21-banco-e-app-web.md)** —
-  as 8 tasks do app web, cada uma com os testes que a provam.
+O documento de design (o porquê, os objetivos e principalmente os
+*anti-objetivos* — as coisas que, se acontecerem, tornam o projeto um fracasso
+mesmo funcionando) e o plano das 8 tasks moram em `docs/superpowers/`, fora do
+versionamento. O que eles decidiram e que importa para quem lê o código está
+aqui neste README e nos comentários das migrations.
 
 Decisões que economizam perguntas:
 
