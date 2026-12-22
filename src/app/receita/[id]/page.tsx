@@ -103,7 +103,7 @@ export default async function Receita({ params }: { params: Promise<{ id: string
   }
 
   return (
-    <main style={{ maxWidth: 480, margin: "0 auto", padding: 16 }}>
+    <main>
       <p><Link href="/">← Receitas</Link></p>
       <h1>{receita.title}</h1>
 
@@ -120,9 +120,9 @@ export default async function Receita({ params }: { params: Promise<{ id: string
         <h2>Etiquetas</h2>
         <div>
           {(todas.data ?? []).map((t) => (
-            <form key={t.id} action={alternar} style={{ display: "inline" }}>
+            <form key={t.id} action={alternar} className="inline">
               <input type="hidden" name="tag_id" value={t.id} />
-              <button type="submit" aria-pressed={ativas.has(t.id as string)} style={{ margin: "0 8px 8px 0", padding: 8 }}>
+              <button type="submit" aria-pressed={ativas.has(t.id as string)}>
                 {ativas.has(t.id as string) ? "✓ " : ""}{t.name}
               </button>
             </form>
@@ -133,10 +133,10 @@ export default async function Receita({ params }: { params: Promise<{ id: string
       <section>
         <h2>Ingredientes ({lista.length})</h2>
         {lista.length === 0 && <p>Nenhum ingrediente.</p>}
-        <ul style={{ listStyle: "none", padding: 0 }}>
+        <ul>
           {lista.map((i) => {
             return (
-              <li key={i.ingredient_id} style={{ padding: "8px 0", borderBottom: "1px solid #8884" }}>
+              <li key={i.ingredient_id}>
                 <form action={salvar}>
                   <input type="hidden" name="ingredient_id" value={i.ingredient_id} />
                   <input
@@ -144,7 +144,6 @@ export default async function Receita({ params }: { params: Promise<{ id: string
                     defaultValue={i.raw_text ?? ""}
                     placeholder={i.ingredients.canonical_name}
                     aria-label={`Texto de ${i.ingredients.canonical_name}`}
-                    style={{ width: "100%", padding: 8, boxSizing: "border-box" }}
                   />
                   <input
                     name="quantity"
@@ -152,16 +151,16 @@ export default async function Receita({ params }: { params: Promise<{ id: string
                     inputMode="decimal"
                     placeholder="qtd"
                     aria-label={`Quantidade de ${i.ingredients.canonical_name}`}
-                    style={{ width: "5em", padding: 8, margin: "4px 4px 0 0" }}
+                    className="curto"
                   />
                   <input
                     name="unit"
                     defaultValue={i.unit ?? ""}
                     placeholder="unid."
                     aria-label={`Unidade de ${i.ingredients.canonical_name}`}
-                    style={{ width: "5em", padding: 8, margin: "4px 4px 0 0" }}
+                    className="curto"
                   />
-                  <label style={{ marginRight: 8 }}>
+                  <label>
                     <input type="checkbox" name="optional" defaultChecked={i.optional} /> opcional
                   </label>
                   <button type="submit">Salvar</button>
@@ -181,7 +180,7 @@ export default async function Receita({ params }: { params: Promise<{ id: string
       <section>
         <h2>Modo de preparo</h2>
         {receita.instructions ? (
-          <p style={{ whiteSpace: "pre-wrap" }}>{receita.instructions}</p>
+          <p className="preparo">{receita.instructions}</p>
         ) : (
           <p>Sem modo de preparo extraído.</p>
         )}
@@ -196,7 +195,7 @@ export default async function Receita({ params }: { params: Promise<{ id: string
           </small>
         </p>
         <form action={colar}>
-          <textarea name="texto" rows={6} required aria-label="Transcrição" style={{ width: "100%", boxSizing: "border-box" }} />
+          <textarea name="texto" rows={6} required aria-label="Transcrição" />
           <button type="submit">Enviar transcrição</button>
         </form>
       </section>

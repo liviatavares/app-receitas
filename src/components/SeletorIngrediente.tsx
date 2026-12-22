@@ -94,7 +94,6 @@ export default function SeletorIngrediente({
           onChange={(e) => setNome(e.target.value)}
           autoComplete="off"
           disabled={ocupado || pendente !== null}
-          style={{ display: "block", width: "100%", margin: "4px 0 8px", padding: 8 }}
         />
         <datalist id={idLista}>
           {sugestoes.map((s) => (
@@ -110,7 +109,6 @@ export default function SeletorIngrediente({
               onChange={(e) => setQuantidade(e.target.value)}
               placeholder="ex.: 2 un, meio pacote"
               disabled={ocupado || pendente !== null}
-              style={{ display: "block", width: "100%", margin: "4px 0 8px", padding: 8 }}
             />
           </>
         )}
@@ -120,13 +118,13 @@ export default function SeletorIngrediente({
       </form>
 
       {pendente && (
-        <section role="group" aria-label="Você quis dizer?" style={{ border: "1px solid", padding: 12, marginTop: 12 }}>
+        <section role="group" aria-label="Você quis dizer?">
           <p>
             Você digitou <strong>&ldquo;{pendente.nome}&rdquo;</strong>. Isso é o mesmo que:
           </p>
-          <ul style={{ listStyle: "none", padding: 0 }}>
+          <ul>
             {pendente.candidatos.map((c) => (
-              <li key={c.ingredient_id} style={{ marginBottom: 8 }}>
+              <li key={c.ingredient_id}>
                 <button
                   type="button"
                   disabled={ocupado}
@@ -137,7 +135,6 @@ export default function SeletorIngrediente({
                       pendente.quantidade,
                     )
                   }
-                  style={{ width: "100%", padding: 10, textAlign: "left" }}
                 >
                   Sim, é {c.canonical_name}
                 </button>
@@ -155,7 +152,6 @@ export default function SeletorIngrediente({
                     pendente.quantidade,
                   )
                 }
-                style={{ width: "100%", padding: 10, textAlign: "left" }}
               >
                 Não, criar &ldquo;{pendente.nome}&rdquo; mesmo
               </button>

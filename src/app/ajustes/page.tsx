@@ -70,9 +70,9 @@ async function ler(tabela: "assumed_basics" | "no_list"): Promise<Item[]> {
 function Lista({ itens, acao, vazio }: { itens: Item[]; acao: (f: FormData) => Promise<void>; vazio: string }) {
   if (itens.length === 0) return <p>{vazio}</p>;
   return (
-    <ul style={{ listStyle: "none", padding: 0 }}>
+    <ul>
       {itens.map((i) => (
-        <li key={i.id} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0" }}>
+        <li key={i.id} className="item">
           <span>{i.nome}</span>
           <form action={acao}>
             <input type="hidden" name="ingredient_id" value={i.id} />
@@ -96,7 +96,7 @@ export default async function Ajustes() {
   const sugestoes = (ingredientes.data ?? []).map((i) => i.canonical_name as string);
 
   return (
-    <main style={{ maxWidth: 480, margin: "0 auto", padding: 16 }}>
+    <main>
       <h1>Ajustes</h1>
 
       <section>

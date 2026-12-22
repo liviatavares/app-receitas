@@ -33,9 +33,9 @@ function Grupo({ titulo, linhas, comRetentar }: { titulo: string; linhas: Linha[
   return (
     <section>
       <h3>{titulo} ({linhas.length})</h3>
-      <ul style={{ listStyle: "none", padding: 0 }}>
+      <ul>
         {linhas.map((l) => (
-          <li key={l.id} style={{ padding: "4px 0", wordBreak: "break-all" }}>
+          <li key={l.id}>
             {l.url}
             {l.error && <div><small>Erro: {l.error}</small></div>}
             {comRetentar && (
@@ -67,7 +67,7 @@ export default async function Importar({ searchParams }: { searchParams: Promise
   const teveLote = p.enf !== undefined && p.rep !== undefined;
 
   return (
-    <main style={{ maxWidth: 640, margin: "0 auto", padding: 16 }}>
+    <main>
       <h1>Importar</h1>
       <form action={colar}>
         <textarea
@@ -75,7 +75,6 @@ export default async function Importar({ searchParams }: { searchParams: Promise
           rows={16}
           required
           placeholder="Cole aqui os links do TikTok e do Instagram, um por linha"
-          style={{ width: "100%", boxSizing: "border-box" }}
         />
         <button type="submit">Enfileirar</button>
       </form>
@@ -89,13 +88,13 @@ export default async function Importar({ searchParams }: { searchParams: Promise
       {ignorados.length > 0 && (
         <ul>
           {ignorados.map((i, n) => (
-            <li key={n} style={{ wordBreak: "break-all" }}>Ignorado: {i}</li>
+            <li key={n}>Ignorado: {i}</li>
           ))}
         </ul>
       )}
 
       {pendentes.length > 0 && (
-        <p role="alert" style={{ border: "1px solid", padding: 8 }}>
+        <p role="alert">
           O worker precisa rodar no seu computador para essas entrarem. Enquanto ele não rodar, as
           receitas abaixo não aparecem no catálogo. Consultar despensa e ranking funciona com o
           computador desligado; importar, não.

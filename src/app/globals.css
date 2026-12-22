@@ -1,17 +1,52 @@
+/*
+ * CSS básico, de propósito. "Beleza visual" é não-objetivo da spec; legibilidade
+ * e função, não. O que está aqui é tipografia, contraste, espaço e alvo de toque
+ * grande o bastante para usar com uma mão no supermercado.
+ *
+ * Sem framework e sem classe utilitária: as telas são HTML semântico, então o
+ * seletor é o próprio elemento. Quem quiser mudar a cara mexe só neste arquivo.
+ */
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #fcfcfb;
+  --superficie: #ffffff;
+  --fg: #1b1a17;
+  --suave: #5f5b54;
+  --linha: #e2ded6;
+  --acento: #7a4b1e;
+  --acento-fraco: #f3ebe1;
+  --alerta: #8a4b2a;
+  --alerta-fraco: #fdf1e8;
+  --raio: 10px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --bg: #15140f;
+    --superficie: #1d1c16;
+    --fg: #ece8e0;
+    --suave: #a9a296;
+    --linha: #332f27;
+    --acento: #e0b088;
+    --acento-fraco: #2a241c;
+    --alerta: #e8a97f;
+    --alerta-fraco: #2b1f17;
   }
+
+  html {
+    color-scheme: dark;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 html {
   height: 100%;
+  -webkit-text-size-adjust: 100%;
 }
 
 html,
@@ -22,21 +57,321 @@ body {
 
 body {
   min-height: 100%;
+  margin: 0;
   display: flex;
   flex-direction: column;
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* 17px: no iOS, campo com menos de 16px faz a tela dar zoom ao focar. */
+  font-size: 17px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-* {
-  box-sizing: border-box;
+/* ---- navegação ---- */
+
+nav {
+  display: flex;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--linha);
+  background: var(--superficie);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  overflow-x: auto;
 }
 
-@media (prefers-color-scheme: dark) {
-  html {
-    color-scheme: dark;
-  }
+nav a {
+  padding: 10px 12px;
+  border-radius: var(--raio);
+  color: var(--suave);
+  text-decoration: none;
+  white-space: nowrap;
+  font-size: 0.95rem;
+}
+
+nav a[aria-current="page"] {
+  color: var(--fg);
+  background: var(--acento-fraco);
+  font-weight: 600;
+}
+
+/* ---- esqueleto da página ---- */
+
+main {
+  width: 100%;
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 16px 16px 64px;
+}
+
+main > section {
+  margin-bottom: 28px;
+}
+
+h1 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+  margin: 8px 0 20px;
+}
+
+h2 {
+  margin: 28px 0 10px;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--suave);
+}
+
+h3 {
+  font-size: 1rem;
+  margin: 20px 0 8px;
+}
+
+p {
+  margin: 0 0 12px;
+}
+
+small {
+  color: var(--suave);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+a {
+  color: var(--acento);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ---- listas de receita, despensa, básicos, fila ---- */
+
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+li {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--linha);
+  overflow-wrap: anywhere;
+}
+
+li:last-child {
+  border-bottom: 0;
+}
+
+/* Linha de receita: título em cima, falta embaixo. */
+li a {
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+li a:hover,
+li a:focus-visible {
+  text-decoration: underline;
+}
+
+/* ---- formulários ---- */
+
+label {
+  display: inline-block;
+  font-size: 0.85rem;
+  color: var(--suave);
+  margin-bottom: 2px;
+}
+
+input[type="text"],
+input[type="email"],
+input[type="search"],
+input:not([type]),
+textarea {
+  width: 100%;
+  padding: 11px 12px;
+  margin: 2px 0 10px;
+  font: inherit;
+  color: var(--fg);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: var(--raio);
+}
+
+textarea {
+  resize: vertical;
+  min-height: 7rem;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+
+input:disabled,
+textarea:disabled,
+button:disabled {
+  opacity: 0.55;
+}
+
+/* Etiquetas como caixinhas marcáveis, não como lista de checkbox solta. */
+label:has(input[type="checkbox"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 6px 6px 0;
+  padding: 7px 12px;
+  color: var(--fg);
+  font-size: 0.9rem;
+  border: 1px solid var(--linha);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+label:has(input[type="checkbox"]:checked) {
+  background: var(--acento-fraco);
+  border-color: var(--acento);
+}
+
+button {
+  padding: 11px 16px;
+  font: inherit;
+  color: var(--fg);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: var(--raio);
+  cursor: pointer;
+}
+
+button[type="submit"] {
+  color: var(--bg);
+  background: var(--acento);
+  border-color: var(--acento);
+  font-weight: 600;
+}
+
+/* Remover, salvar, tentar de novo: dentro de uma linha ninguém grita.
+   Precisa ser mais específico que `button[type="submit"]` para vencê-lo. */
+li button[type="submit"],
+li button,
+button[aria-pressed],
+section[role="group"] button {
+  padding: 8px 12px;
+  font-size: 0.9rem;
+  color: var(--fg);
+  background: var(--superficie);
+  border-color: var(--linha);
+  font-weight: 400;
+}
+
+/* Etiqueta ligada na tela de receita. */
+button[aria-pressed="true"] {
+  background: var(--acento-fraco);
+  border-color: var(--acento);
+  font-weight: 600;
+}
+
+/* ---- avisos, estado, erro ---- */
+
+[role="status"],
+[role="alert"] {
+  padding: 10px 12px;
+  border: 1px solid var(--linha);
+  border-radius: var(--raio);
+  background: var(--superficie);
+  font-size: 0.92rem;
+}
+
+[role="alert"] {
+  color: var(--alerta);
+  background: var(--alerta-fraco);
+  border-color: var(--alerta);
+}
+
+/* ---- "você quis dizer…?" ---- */
+
+section[role="group"] {
+  padding: 14px;
+  margin-top: 12px;
+  border: 1px solid var(--acento);
+  border-radius: var(--raio);
+  background: var(--acento-fraco);
+}
+
+section[role="group"] button {
+  width: 100%;
+  text-align: left;
+  margin-bottom: 8px;
+}
+
+/* ---- faixa recolhida ---- */
+
+details > summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+
+details > summary h2 {
+  display: inline;
+}
+
+/* ---- classes, só onde o elemento sozinho não diz o bastante ---- */
+
+/* Linha com nome à esquerda e botão de remover à direita. */
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* O que falta é a informação que ela lê no supermercado. */
+.falta {
+  margin-top: 2px;
+  color: var(--alerta);
+  font-weight: 600;
+}
+
+.etiquetas {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+
+/* Quantidade e unidade, lado a lado. */
+input.curto {
+  width: 6rem;
+  display: inline-block;
+  margin-right: 6px;
+}
+
+/* Modo de preparo veio com quebras de linha da fonte. */
+.preparo {
+  white-space: pre-wrap;
+}
+
+form.inline {
+  display: inline;
+}
+
+main.login {
+  max-width: 22rem;
+  margin-top: 12vh;
+}
+
+/* Dois formulários irmãos numa linha (salvar e remover) ficam lado a lado. */
+li form {
+  display: inline-block;
+  margin: 4px 8px 0 0;
+}
+
+.item form {
+  margin: 0;
 }

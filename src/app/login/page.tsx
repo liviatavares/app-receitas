@@ -21,7 +21,7 @@ export default function Login() {
   }
 
   return (
-    <main style={{ maxWidth: 360, margin: "20vh auto", padding: 24 }}>
+    <main className="login">
       <h1>Receitas &amp; Despensa</h1>
       {estado === "enviado" ? (
         <p>Pronto! Abra o link que enviamos para {email} para entrar.</p>
@@ -35,7 +35,6 @@ export default function Login() {
             autoComplete="email"
             value={email}
             onChange={(ev) => setEmail(ev.target.value)}
-            style={{ display: "block", width: "100%", margin: "8px 0 16px", padding: 8 }}
           />
           <button type="submit" disabled={estado === "enviando"}>
             {estado === "enviando" ? "Enviando…" : "Enviar link de acesso"}

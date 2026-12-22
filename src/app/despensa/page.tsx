@@ -52,7 +52,7 @@ export default async function Despensa() {
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 
   return (
-    <main style={{ maxWidth: 480, margin: "0 auto", padding: 16 }}>
+    <main>
       <h1>Despensa</h1>
       <SeletorIngrediente
         acoes={acoes}
@@ -63,9 +63,9 @@ export default async function Despensa() {
       {lista.length === 0 ? (
         <p>Nada por aqui ainda. Adicione o que tem em casa.</p>
       ) : (
-        <ul style={{ listStyle: "none", padding: 0 }}>
+        <ul>
           {lista.map((i) => (
-            <li key={i.id} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0" }}>
+            <li key={i.id} className="item">
               <span>
                 {i.nome}
                 {i.anotacao && <small> ({i.anotacao})</small>}

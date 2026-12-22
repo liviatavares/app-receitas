@@ -22,16 +22,16 @@ function motivo(r: Linha): string {
 
 function Faixa({ linhas, mostrarFalta }: { linhas: Linha[]; mostrarFalta: boolean }) {
   return (
-    <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+    <ul>
       {linhas.map((r) => {
         const avisos = avisosDeNomes(r.no_list_hits);
         return (
-        <li key={r.recipe_id} style={{ padding: "8px 0", borderBottom: "1px solid #8884" }}>
+        <li key={r.recipe_id}>
           <Link href={`/receita/${r.recipe_id}`}><strong>{r.title}</strong></Link>
           {r.status === "incomplete" && <small> (receita incompleta)</small>}
           {r.tags.length > 0 && <div><small>{r.tags.join(", ")}</small></div>}
           {mostrarFalta && r.missing_names.length > 0 && (
-            <div style={{ fontSize: "1.1em" }}>falta: {r.missing_names.join(", ")}</div>
+            <div className="falta">falta: {r.missing_names.join(", ")}</div>
           )}
           {!mostrarFalta && r.missing_count === 0 && <div><small>✓ tudo</small></div>}
           {avisos.length > 0 && <div><small>⚠ {avisos.join(", ")}</small></div>}
@@ -62,20 +62,19 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   const atencao = precisamDeVoce(filtrar(todas, { buscaNormalizada: buscaNorm }));
 
   return (
-    <main style={{ maxWidth: 480, margin: "0 auto", padding: 16 }}>
+    <main>
       <h1>Receitas</h1>
-      <form method="get" style={{ marginBottom: 16 }}>
+      <form method="get">
         <input
           type="search"
           name="q"
           defaultValue={busca}
           placeholder="Buscar pelo título"
           aria-label="Buscar pelo título"
-          style={{ width: "100%", padding: 8, boxSizing: "border-box" }}
         />
-        <div style={{ margin: "8px 0" }}>
+        <div className="etiquetas">
           {(tags.data ?? []).map((t) => (
-            <label key={t.name} style={{ marginRight: 12, whiteSpace: "nowrap" }}>
+            <label key={t.name}>
               <input type="checkbox" name="etq" value={t.name} defaultChecked={etiquetas.includes(t.name)} /> {t.name}
             </label>
           ))}
@@ -96,7 +95,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
       <section>
         <details>
           <summary>
-            <h2 style={{ display: "inline" }}>FALTA 2 OU MAIS ({g.falta2mais.length})</h2> [ver]
+            <h2>FALTA 2 OU MAIS ({g.falta2mais.length})</h2> [ver]
           </summary>
           {g.falta2mais.length === 0 ? <p>Nada por enquanto.</p> : <Faixa linhas={g.falta2mais} mostrarFalta />}
         </details>
@@ -106,9 +105,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
         <section>
           <h2>PRECISAM DE VOCÊ ({atencao.length})</h2>
           <p><small>Receitas que ainda não têm ingredientes. Abra para ver o vídeo ou colar a transcrição.</small></p>
-          <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+          <ul>
             {atencao.map((r) => (
-              <li key={r.recipe_id} style={{ padding: "8px 0", borderBottom: "1px solid #8884" }}>
+              <li key={r.recipe_id}>
                 <Link href={`/receita/${r.recipe_id}`}><strong>{r.title}</strong></Link>{" "}
                 <small>({motivo(r)})</small>
               </li>
