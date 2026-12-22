@@ -8,7 +8,7 @@ despensa editável e uma pergunta no centro de tudo:
 Os salvos das redes são um depósito. Não dá para buscar, não dá para
 filtrar, e muita receita só existe falada no áudio do vídeo. Este app pega
 esses links, extrai a receita de verdade — ingrediente por ingrediente — e
-cruza com o que está na geladeira. A resposta vem em três faixas:
+cruza com o que está na geladeira. A resposta vem em faixas:
 
 ```
 DÁ PRA FAZER AGORA (4)
@@ -20,10 +20,20 @@ FALTA 1 COISA (7)
   Torta de palmito           falta: massa folhada
 
 FALTA 2 (12)                                  [ver]
+
+PRECISAM DE VOCÊ (3)
+  vm.tiktok.com/ZMabcdef/    (download falhou)
+  Arroz de forno             (na fila de extração)
 ```
 
 A faixa **falta 1** é a tela que se abre no supermercado. É ela a razão de
 o ranking existir.
+
+A última faixa existe porque receita que não extraiu não pode sumir. Quando
+o download falha, quando a extração volta vazia, ou quando você acabou de
+colar uma transcrição, a receita fica sem ingrediente nenhum e não cabe em
+nenhuma das três faixas de distância — mas é justamente ela que precisa de
+você. Dali dá para abrir o vídeo original ou colar a transcrição à mão.
 
 Uso pessoal, de uma pessoa só, vegetariana. Não é produto.
 
@@ -210,9 +220,9 @@ O que ele faz com cada linha:
 - **Normaliza antes de comparar.** Link de TikTok ou Instagram vira
   `https://` + host sem `www.` + caminho sem barra final, sem query nem
   fragmento. `.../video/123?is_from_webapp=1`, `http://www.../video/123/`
-  e `https://.../video/123` são o mesmo link. Exceção: no encurtado `vm.tiktok.com` o caminho
-  inteiro é a identidade, e ele fica como veio — quem descobre o destino
-  é o `yt-dlp`, no worker.
+  e `https://.../video/123` são o mesmo link. Exceção: no encurtado
+  `vm.tiktok.com` o caminho inteiro é a identidade, e ele fica como veio —
+  quem descobre o destino é o `yt-dlp`, no worker.
 - **Descarta o que não é link dos dois hosts.** Linha em branco some;
   qualquer outra coisa volta na lista de ignorados, inclusive endereços
   parecidos como `tiktok.com.algumacoisa.com`.
