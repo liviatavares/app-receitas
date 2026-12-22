@@ -181,4 +181,16 @@ describe("login por link mágico", () => {
     });
     expect(error).not.toBeNull();
   });
+
+  // O parâmetro `shouldCreateUser: false` é escolha de quem chama; a chave anon é pública.
+  // Quem fecha de verdade é `enable_signup: false` (no hospedado: Authentication > Providers).
+  it("o servidor recusa cadastro direto, mesmo com shouldCreateUser: true e com signUp", async () => {
+    const email = "intruso@exemplo.test";
+    const otp = await novoAnon().auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+    expect(otp.error).not.toBeNull();
+    const up = await novoAnon().auth.signUp({ email, password: "uma-senha-qualquer-123" });
+    expect(up.error).not.toBeNull();
+    const { data } = await service.auth.admin.listUsers({ perPage: 200 });
+    expect((data?.users ?? []).some((u) => u.email === email)).toBe(false);
+  });
 });

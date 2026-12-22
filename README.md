@@ -121,6 +121,20 @@ e editar as tabelas na mão.
 
 Para derrubar tudo: `npx supabase stop`.
 
+### Levando o banco para o Supabase hospedado
+
+As migrations de `supabase/migrations/` não chegam sozinhas ao projeto
+hospedado (e o `seed.sql` não roda lá). Uma vez por projeto, e de novo a cada
+migration nova:
+
+```bash
+npx supabase link --project-ref SEU-REF   # pede a senha do banco
+npx supabase db push                      # aplica as migrations pendentes, em ordem
+```
+
+Sem isso não há tabela nenhuma para a allowlist, o usuário e as redirect URLs
+(seção abaixo) apontarem.
+
 ### Variáveis de ambiente
 
 O app lê a URL e as chaves do Supabase do ambiente. Para desenvolvimento
@@ -163,6 +177,15 @@ existe em Authentication > Users. Crie o seu uma vez (local: Studio em
 `http://127.0.0.1:54323`; produção: painel do Supabase), com o mesmo e-mail
 da allowlist e "Auto Confirm User" marcado.
 
+**Em produção, desligue o cadastro.** No painel do Supabase, em
+Authentication > Providers > Email, desmarque *Allow new users to sign up*
+(no local isso já é `enable_signup: false` em `supabase/config.jsonc`). A
+chave anon vai no bundle público, então sem isso qualquer um pode chamar
+`/auth/v1/otp` ou `/auth/v1/signup` direto e fazer o seu projeto mandar
+e-mail para endereços arbitrários e encher `auth.users`. Nenhum dado
+vaza (o RLS nega toda sessão fora da allowlist), mas é cota e reputação de
+envio.
+
 **Em produção**, no painel do Supabase (Authentication > URL Configuration),
 ponha o endereço da Vercel em *Site URL* e adicione
 `https://SEU-APP.vercel.app/**` em *Redirect URLs*. Sem isso o link do
@@ -184,9 +207,10 @@ passou).
 
 O que ele faz com cada linha:
 
-- **Normaliza antes de comparar.** Link de TikTok ou Instagram perde query
-  e fragmento, então `.../video/123?is_from_webapp=1` e `.../video/123`
-  são o mesmo link. Exceção: no encurtado `vm.tiktok.com` o caminho
+- **Normaliza antes de comparar.** Link de TikTok ou Instagram vira
+  `https://` + host sem `www.` + caminho sem barra final, sem query nem
+  fragmento. `.../video/123?is_from_webapp=1`, `http://www.../video/123/`
+  e `https://.../video/123` são o mesmo link. Exceção: no encurtado `vm.tiktok.com` o caminho
   inteiro é a identidade, e ele fica como veio — quem descobre o destino
   é o `yt-dlp`, no worker.
 - **Descarta o que não é link dos dois hosts.** Linha em branco some;
