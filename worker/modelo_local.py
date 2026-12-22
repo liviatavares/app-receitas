@@ -1,0 +1,86 @@
+"""Adaptador de modelo local (llama.cpp) para o encaixe `cliente=` de `extracao.extrair`.
+
+Oferece so a superficie que `extrair` usa do cliente Anthropic: `cliente.messages.parse(...)`
+devolvendo algo com `.parsed_output`. A decodificacao e restrita ao schema (gramatica GBNF),
+entao o modelo nao consegue sair do formato; o que ele escreve DENTRO do formato e o que os
+testes `llm` medem.
+"""
+import json
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from worker import extracao
+from worker.extracao import ReceitaExtraida
+
+
+class ErroModeloLocal(RuntimeError):
+    pass
+
+
+@dataclass
+class RespostaLocal:
+    parsed_output: ReceitaExtraida
+    # Quantos blocos de imagem chegaram e foram descartados: o modelo de texto nao os viu.
+    # Quem le a receita nao pode supor que ela veio dos slides.
+    imagens_ignoradas: int = 0
+
+
+def _tem_fonte(texto_do_pedido: str) -> bool:
+    return extracao.PREFIXO_LEGENDA in texto_do_pedido or extracao.PREFIXO_TRANSCRICAO in texto_do_pedido
+
+
+class _Mensagens:
+    def __init__(self, cliente: "ClienteLocal"):
+        self._cliente = cliente
+
+    def parse(self, *, model, max_tokens, output_format, output_config, system, messages):
+        # `model` e `output_config` (esforco) existem so por compatibilidade com a chamada
+        # Anthropic: localmente o modelo e o do arquivo .gguf e nao ha esforco. Sao IGNORADOS.
+        blocos = messages[0]["content"]
+        imagens = sum(1 for b in blocos if b["type"] == "image")
+        pedido = "\n\n".join(b["text"] for b in blocos if b["type"] == "text")
+        pedido = pedido.replace(extracao.AVISO_IMAGENS, "").strip()  # nao diga ao modelo que ha imagens
+
+        if not _tem_fonte(pedido):
+            # So havia imagens: nao ha de onde extrair, e fingir que leu seria inventar.
+            resposta = RespostaLocal(output_format(receita_encontrada=False), imagens)
+        else:
+            resposta = RespostaLocal(self._cliente._pedir(system, pedido, output_format, max_tokens), imagens)
+        self._cliente.ultima_resposta = resposta
+        return resposta
+
+
+class ClienteLocal:
+    def __init__(self, *, llama=None, caminho: Path | None = None, temperatura: float = 0.0,
+                 semente: int = 0, n_ctx: int = 8192, n_threads: int | None = None):
+        self._llama = llama
+        self._caminho = caminho
+        self._temperatura = temperatura
+        self._semente = semente
+        self._n_ctx = n_ctx
+        self._n_threads = n_threads or os.cpu_count() or 4
+        self.ultima_resposta: RespostaLocal | None = None
+        self.messages = _Mensagens(self)
+
+    def _modelo(self):
+        if self._llama is None:
+            if not self._caminho:
+                raise ErroModeloLocal("caminho do modelo ausente: defina RECEITAS_MODELO_GGUF")
+            from llama_cpp import Llama  # import tardio: pesado, e nao existe nos testes com fake
+            self._llama = Llama(model_path=str(self._caminho), n_ctx=self._n_ctx,
+                                n_threads=self._n_threads, seed=self._semente, verbose=False)
+        return self._llama
+
+    def _pedir(self, system: str, pedido: str, output_format, max_tokens: int):
+        saida = self._modelo().create_chat_completion(
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": pedido}],
+            response_format={"type": "json_object", "schema": output_format.model_json_schema()},
+            temperature=self._temperatura,
+            seed=self._semente,
+            max_tokens=min(max_tokens, self._n_ctx // 2),
+        )
+        escolha = saida["choices"][0]
+        if escolha["finish_reason"] == "length":
+            raise ErroModeloLocal("resposta cortada pelo limite de tokens: JSON incompleto")
+        return output_format.model_validate(json.loads(escolha["message"]["content"]))

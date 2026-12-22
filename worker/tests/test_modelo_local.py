@@ -1,0 +1,148 @@
+"""Adaptador do modelo local (llama.cpp) no encaixe `cliente=` de extrair(). Llama falso: aqui
+testamos o NOSSO codigo (o que entra, o que sai, o que nunca pode ser fingido); o quanto o modelo
+real obedece e medido pelos testes `llm`."""
+import json
+from pathlib import Path
+
+import pytest
+
+from worker import extracao, prompts
+from worker.config import Config
+from worker.extracao import ReceitaExtraida
+from worker.modelo_local import ClienteLocal, ErroModeloLocal
+
+ETIQUETAS = ["almoço", "janta"]
+JSON_RECEITA = json.dumps({"receita_encontrada": True, "title": "Bolo", "ingredients": [
+    {"canonical_name": "ovo", "raw_text": "dois ovos", "quantity": 2, "unit": None}]})
+JSON_NADA = json.dumps({"receita_encontrada": False})
+
+
+class _LlamaFalso:
+    def __init__(self, conteudo=JSON_RECEITA, finish_reason="stop"):
+        self.conteudo = conteudo
+        self.finish_reason = finish_reason
+        self.chamadas = []
+
+    def create_chat_completion(self, **kwargs):
+        self.chamadas.append(kwargs)
+        return {"choices": [{"message": {"content": self.conteudo}, "finish_reason": self.finish_reason}]}
+
+
+@pytest.fixture
+def cfg():
+    return Config(supabase_url="x", service_role_key="y")
+
+
+def _png(pasta, i):
+    caminho = pasta / f"{i}.png"
+    caminho.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes([i]))
+    return caminho
+
+
+def _extrair(llama, cfg, **fonte):
+    cliente = ClienteLocal(llama=llama)
+    base = dict(texto=None, imagens=None, legenda=None)
+    resultado = extracao.extrair(**{**base, **fonte}, cfg=cfg, etiquetas=ETIQUETAS, cliente=cliente)
+    return resultado, cliente
+
+
+def test_devolve_a_receita_que_o_modelo_escreveu_validada_pelo_schema(cfg):
+    r, _ = _extrair(_LlamaFalso(), cfg, texto="dois ovos")
+    assert isinstance(r, ReceitaExtraida)
+    assert r.ingredients[0].canonical_name == "ovo" and r.ingredients[0].quantity == 2
+
+
+def test_o_sistema_e_o_pedido_chegam_ao_modelo_como_texto_puro(cfg):
+    llama = _LlamaFalso()
+    _extrair(llama, cfg, texto="bata os ovos", legenda="legenda-do-post")
+    mensagens = llama.chamadas[0]["messages"]
+    assert [m["role"] for m in mensagens] == ["system", "user"]
+    assert mensagens[0]["content"] == prompts.SISTEMA_EXTRACAO
+    assert isinstance(mensagens[1]["content"], str)
+    assert "bata os ovos" in mensagens[1]["content"] and "legenda-do-post" in mensagens[1]["content"]
+
+
+def test_a_decodificacao_e_restrita_ao_schema_da_receita(cfg):
+    llama = _LlamaFalso()
+    _extrair(llama, cfg, texto="...")
+    formato = llama.chamadas[0]["response_format"]
+    assert formato["type"] == "json_object"
+    assert formato["schema"] == ReceitaExtraida.model_json_schema()
+
+
+def test_model_e_output_config_sao_aceitos_e_ignorados(cfg):
+    """O modelo e o esforco da chamada Anthropic nao significam nada localmente."""
+    llama = _LlamaFalso()
+    _extrair(llama, cfg, texto="...")
+    assert "model" not in llama.chamadas[0]
+    assert "output_config" not in llama.chamadas[0] and "effort" not in llama.chamadas[0]
+
+
+def test_temperatura_e_semente_vao_ao_modelo(cfg):
+    llama = _LlamaFalso()
+    ClienteLocal(llama=llama, temperatura=0.7, semente=42).messages.parse(
+        model="x", max_tokens=10, output_format=ReceitaExtraida, output_config={},
+        system="s", messages=[{"role": "user", "content": [{"type": "text", "text": "Transcrição:\nt"}]}])
+    assert llama.chamadas[0]["temperature"] == 0.7 and llama.chamadas[0]["seed"] == 42
+
+
+def test_resposta_cortada_pelo_limite_de_tokens_e_erro_nao_receita_pela_metade(cfg):
+    llama = _LlamaFalso(conteudo='{"receita_encontrada": tr', finish_reason="length")
+    with pytest.raises(ErroModeloLocal):
+        _extrair(llama, cfg, texto="...")
+
+
+def test_sem_imagens_nada_foi_ignorado(cfg):
+    _, cliente = _extrair(_LlamaFalso(), cfg, texto="dois ovos")
+    assert cliente.ultima_resposta.imagens_ignoradas == 0
+
+
+def test_imagem_so_com_imagens_nao_ha_de_onde_extrair_e_nem_chama_o_modelo(cfg, tmp_path):
+    llama = _LlamaFalso()
+    imgs = [_png(tmp_path, i) for i in range(3)]
+    r, cliente = _extrair(llama, cfg, imagens=imgs)
+    assert r.receita_encontrada is False and r.ingredients == []
+    assert llama.chamadas == []
+    assert cliente.ultima_resposta.imagens_ignoradas == 3
+
+
+@pytest.mark.parametrize("fonte", [{"legenda": "200g de frango"}, {"texto": "200g de frango"}])
+def test_imagens_com_legenda_ou_texto_extrai_do_texto_e_registra_que_nao_leu_as_imagens(cfg, tmp_path, fonte):
+    llama = _LlamaFalso()
+    imgs = [_png(tmp_path, i) for i in range(2)]
+    r, cliente = _extrair(llama, cfg, imagens=imgs, **fonte)
+    assert len(llama.chamadas) == 1
+    assert "200g de frango" in llama.chamadas[0]["messages"][1]["content"]
+    assert cliente.ultima_resposta.imagens_ignoradas == 2
+
+
+def test_o_modelo_nao_e_informado_de_imagens_que_ele_nao_recebeu(cfg, tmp_path):
+    llama = _LlamaFalso()
+    _extrair(llama, cfg, imagens=[_png(tmp_path, 1)], legenda="200g de frango")
+    enviado = llama.chamadas[0]["messages"][1]["content"]
+    assert "imagens acima" not in enviado.lower() and "slides" not in enviado.lower()
+    assert llama.chamadas[0]["messages"][0]["content"] == prompts.SISTEMA_EXTRACAO
+
+
+def test_etiquetas_sozinhas_nao_contam_como_fonte(cfg, tmp_path):
+    """O pedido sempre carrega a lista de etiquetas; so ela nao e texto para extrair."""
+    llama = _LlamaFalso()
+    r, _ = _extrair(llama, cfg, imagens=[_png(tmp_path, 1)])
+    assert llama.chamadas == [] and r.receita_encontrada is False
+
+
+def test_sem_caminho_de_modelo_o_erro_diz_qual_variavel_falta():
+    with pytest.raises(ErroModeloLocal, match="RECEITAS_MODELO_GGUF"):
+        ClienteLocal(caminho=None).messages.parse(
+            model="x", max_tokens=1, output_format=ReceitaExtraida, output_config={}, system="s",
+            messages=[{"role": "user", "content": [{"type": "text", "text": "Transcrição:\nt"}]}])
+
+
+def test_caminho_do_modelo_vem_do_ambiente(monkeypatch, tmp_path):
+    from worker import config
+    monkeypatch.setenv("SUPABASE_URL", "u")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "k")
+    monkeypatch.setenv("RECEITAS_MODELO_GGUF", str(tmp_path / "m.gguf"))
+    assert config.carregar().caminho_modelo == tmp_path / "m.gguf"
+    monkeypatch.delenv("RECEITAS_MODELO_GGUF")
+    assert config.carregar().caminho_modelo is None

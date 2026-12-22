@@ -17,6 +17,7 @@ class Config:
     duracao_maxima_s: int = 900
     max_imagens: int = 8
     dir_trabalho: Path = Path.home() / ".cache" / "receitas-worker"
+    caminho_modelo: Path | None = None  # .gguf do modelo local de extração (RECEITAS_MODELO_GGUF)
 
 
 def carregar() -> Config:
@@ -28,4 +29,5 @@ def carregar() -> Config:
     return Config(
         supabase_url=valores["SUPABASE_URL"],
         service_role_key=valores["SUPABASE_SERVICE_ROLE_KEY"],
+        caminho_modelo=Path(valores["RECEITAS_MODELO_GGUF"]) if valores.get("RECEITAS_MODELO_GGUF") else None,
     )

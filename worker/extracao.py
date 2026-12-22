@@ -13,6 +13,12 @@ MODELO = "claude-opus-5-5"
 _TIPOS_IMAGEM = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
                  ".webp": "image/webp", ".gif": "image/gif"}
 
+# Marcadores do pedido. O adaptador local os usa para saber o que o pedido traz de fonte
+# (a lista de etiquetas vai sempre, mas nao e texto para extrair) e para tirar o aviso de imagens.
+PREFIXO_LEGENDA = "Legenda da publicação:"
+PREFIXO_TRANSCRICAO = "Transcrição:"
+AVISO_IMAGENS = "As imagens acima são os slides do carrossel, em ordem."
+
 
 class IngredienteExtraido(BaseModel):
     canonical_name: str
@@ -43,11 +49,11 @@ def _texto_do_pedido(texto, legenda, idioma, etiquetas, tem_imagens) -> str:
         partes.append(f"Idioma detectado da fonte: {idioma}. Extraia nesse idioma, sem traduzir.")
     partes.append("Etiquetas existentes (lista fechada): " + (", ".join(etiquetas) or "(nenhuma)"))
     if legenda:
-        partes.append(f"Legenda da publicação:\n{legenda}")
+        partes.append(f"{PREFIXO_LEGENDA}\n{legenda}")
     if texto:
-        partes.append(f"Transcrição:\n{texto}")
+        partes.append(f"{PREFIXO_TRANSCRICAO}\n{texto}")
     if tem_imagens:
-        partes.append("As imagens acima são os slides do carrossel, em ordem.")
+        partes.append(AVISO_IMAGENS)
     return "\n\n".join(partes)
 
 
