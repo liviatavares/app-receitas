@@ -78,9 +78,15 @@ dos dois caminhos apaga ou sobrescreve o que é `manual`.
 
 - `status` é dado derivado, do worker: é recalculado a partir das linhas que de fato estão
   em `recipe_ingredients` a cada gravação, também em receita curada e com a inserção fechada
-  (`complete` só com pelo menos um ingrediente, todos com quantidade, e modo de preparo).
+  (`complete` só com pelo menos um ingrediente e modo de preparo). Quantidade nula não conta
+  como incompleta: a regra nº 1 manda nular o que a fonte não disse, e sal a gosto é receita
+  correta, não receita quebrada.
   Nenhuma tela o escreve à mão, só `colarTranscricao` (volta a `pending`).
 - Em receita com `manual_edit_at`, `title`, `instructions`, `servings` e `caption` só são
   preenchidos se nulos. `title` igual à `source_url` conta como vazio (é o marcador que o
   worker mesmo grava ao criar a linha `failed`). `registrar_falha` só escreve `title` ao criar.
+- Em receita sem `manual_edit_at`, a reextração apaga as linhas `source = 'auto'` de
+  `recipe_ingredients` e `recipe_tags` antes de inserir: substitui o que o worker pôs, em vez de
+  somar ao erro da extração anterior. Linha `manual` nunca é apagada, nem sem carimbo; em receita
+  com `manual_edit_at` nada é apagado.
 - O motivo da falha não tem coluna em `recipes`: fica em `import_queue.error`.

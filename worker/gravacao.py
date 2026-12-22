@@ -116,14 +116,23 @@ def _gravar_etiquetas(cli: Client, rid: str, extraida) -> None:
             ).execute()
 
 
+def _apagar_o_que_o_worker_pos(cli: Client, rid: str) -> None:
+    """Só para receita SEM `manual_edit_at` (o chamador garante): não há intenção humana a proteger,
+    então a reextração substitui o que o worker pôs em vez de somar ao erro da extração anterior.
+    Linha `source = 'manual'` nunca sai, nem aqui: se existe, é dado dela."""
+    for tabela in ("recipe_ingredients", "recipe_tags"):
+        cli.table(tabela).delete().eq("recipe_id", rid).eq("source", "auto").execute()
+
+
 def _recalcular_status(cli: Client, rid: str, *, sem_ingredientes: str = "incomplete") -> None:
-    """`complete` só com pelo menos um ingrediente, todos com quantidade, e modo de preparo.
+    """`complete` com pelo menos um ingrediente e modo de preparo. Quantidade nula NÃO pesa: a regra
+    nº 1 manda nular o que a fonte não disse, e "sal a gosto" é receita correta, não quebrada.
     Sai das linhas que de fato estão lá (também em receita curada): é o cache de "isto tem tudo?"."""
-    linhas = cli.table("recipe_ingredients").select("quantity").eq("recipe_id", rid).execute().data
+    linhas = cli.table("recipe_ingredients").select("id").eq("recipe_id", rid).execute().data
     instrucoes = cli.table("recipes").select("instructions").eq("id", rid).single().execute().data["instructions"]
     if not linhas:
         status = sem_ingredientes
-    elif all(l["quantity"] is not None for l in linhas) and instrucoes and instrucoes.strip():
+    elif instrucoes and instrucoes.strip():
         status = "complete"
     else:
         status = "incomplete"
@@ -160,6 +169,8 @@ def gravar(cli: Client, *, url: str, extraida, transcricao: str | None, legenda:
             cli.table("recipes").update(mudar).eq("id", rid).execute()
 
     if extraida.receita_encontrada:
+        if not curada:
+            _apagar_o_que_o_worker_pos(cli, rid)
         _gravar_ingredientes(cli, rid, extraida, pode_inserir_novos=abrir, curada=curada)
         if abrir:
             _gravar_etiquetas(cli, rid, extraida)

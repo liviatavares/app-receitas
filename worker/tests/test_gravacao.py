@@ -107,14 +107,23 @@ def test_source_url_e_exatamente_a_url_da_fila(cli):
     assert linha_recipes(cli, url)["source_url"] == url
 
 
-def test_sem_quantidade_nasce_incomplete(cli):
-    e = receita_com([("frango", None), ("arroz", None)], instructions="Doura.")
+def test_quantidade_nula_nao_torna_a_receita_incompleta(cli):
+    """Regra nº 1: a fonte que diz "sal a gosto" não deu medida, e quantity=None é a extração
+    CORRETA. Se isto virasse incomplete, o rótulo apareceria em quase toda receita e não diria nada."""
+    e = receita_com([("frango", 500.0), ("sal", None)], instructions="Doura.")
     rid = gravacao.gravar(cli, url=URL, extraida=e, transcricao="t")
-    assert recipe(cli, rid)["status"] == "incomplete"
+    assert recipe(cli, rid)["status"] == "complete"
 
 
 def test_sem_instrucoes_nasce_incomplete(cli):
     rid = gravacao.gravar(cli, url=URL, extraida=receita_com([("frango", 500.0)]), transcricao="t")
+    assert recipe(cli, rid)["status"] == "incomplete"
+
+
+@pytest.mark.parametrize("instrucoes", [None, "", "   "])
+def test_sem_modo_de_preparo_nasce_incomplete_mesmo_com_todas_as_quantidades(cli, instrucoes):
+    e = receita_com([("frango", 500.0)], instructions=instrucoes)
+    rid = gravacao.gravar(cli, url=URL, extraida=e, transcricao="t")
     assert recipe(cli, rid)["status"] == "incomplete"
 
 
@@ -379,6 +388,43 @@ def test_status_vira_complete_quando_o_que_ela_curou_esta_inteiro(cli, receita_c
     assert recipe(cli, rid)["status"] == "complete"
 
 
+# --- reextração: substitui o que o worker pôs, só em receita não curada ---
+
+def test_reextracao_em_receita_nao_curada_substitui_os_ingredientes(cli):
+    rid = gravacao.gravar(cli, url=URL, extraida=receita_com([("frango", 1.0), ("arroz", 1.0)]), transcricao="t")
+    gravacao.gravar(cli, url=URL, extraida=receita_com([("frango", 1.0), ("bacon", 1.0)]), transcricao="t")
+    assert nomes_dos_ingredientes(cli, rid) == ["bacon", "frango"]
+
+
+def test_reextracao_em_receita_nao_curada_substitui_as_etiquetas(cli):
+    rid = gravacao.gravar(cli, url=URL, extraida=receita_com([("frango", 1.0)], tags=["almoço", "rápida"]),
+                          transcricao="t")
+    gravacao.gravar(cli, url=URL, extraida=receita_com([("frango", 1.0)], tags=["almoço", "janta"]),
+                    transcricao="t")
+    assert etiquetas_de(cli, rid) == ["almoço", "janta"]
+
+
+def test_reextracao_em_receita_curada_nao_apaga_nada(cli, receita_curada):
+    rid = receita_curada(ingredientes=["frango", "arroz"], etiquetas=["almoço"], manual_edit_at=ONTEM,
+                         transcript_pasted_at=AGORA)
+    cli.table("recipe_ingredients").update({"source": "auto"}).eq("recipe_id", rid).execute()
+    cli.table("recipe_tags").update({"source": "auto"}).eq("recipe_id", rid).execute()
+    gravacao.gravar(cli, url=URL, extraida=receita_com([("frango", None), ("bacon", None)], tags=["janta"]),
+                    transcricao=None)
+    assert nomes_dos_ingredientes(cli, rid) == ["arroz", "bacon", "frango"]
+    assert etiquetas_de(cli, rid) == ["almoço", "janta"]
+
+
+def test_reextracao_em_receita_nao_curada_apaga_as_auto_e_deixa_a_manual(cli, receita_curada):
+    rid = receita_curada(ingredientes=[("arroz", {"source": "auto"}), ("feijão", {"source": "manual"})],
+                         etiquetas=["almoço", "comfort"])
+    cli.table("recipe_tags").update({"source": "manual"}).eq("recipe_id", rid) \
+        .eq("tag_id", cli.table("tags").select("id").eq("name", "comfort").single().execute().data["id"]).execute()
+    gravacao.gravar(cli, url=URL, extraida=receita_com([("frango", 1.0)], tags=["janta"]), transcricao="t")
+    assert nomes_dos_ingredientes(cli, rid) == ["feijão", "frango"]
+    assert etiquetas_de(cli, rid) == ["comfort", "janta"]
+
+
 # --- registrar_falha ---
 
 def test_registrar_falha_cria_receita_com_a_url_de_titulo(cli):
@@ -419,3 +465,12 @@ def test_registrar_falha_nao_rebaixa_receita_que_tem_ingredientes(cli, receita_c
                          transcript_pasted_at=AGORA, instructions="Assa.")
     gravacao.registrar_falha(cli, url=URL)
     assert recipe(cli, rid)["status"] == "complete"  # recalculado, não 'failed' nem 'pending'
+
+
+def test_registrar_falha_em_linha_existente_nao_curada_recalcula_status_e_nao_toca_no_titulo(cli, receita_curada):
+    """A assimetria: criando, 'failed' e title=url; numa linha que já existe, status pelas linhas e title intocado."""
+    rid = receita_curada(titulo="Frango da vovó", ingredientes=[("frango", {"quantity": 1})],
+                         status="pending", instructions="Assa.")
+    gravacao.registrar_falha(cli, url=URL)
+    linha = recipe(cli, rid)
+    assert linha["status"] == "complete" and linha["title"] == "Frango da vovó"
