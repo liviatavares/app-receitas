@@ -153,3 +153,13 @@ def test_de_verdade_so_o_nome_do_prato_nao_e_receita(rodar, rodada):
     """I8/P5: zona cinzenta. Nome do prato e opiniao nao sao ingredientes."""
     r = rodar("so_nome_do_prato", _fonte("transcricao_so_nome_do_prato.txt"), rodada)
     assert r.receita_encontrada is False
+
+
+@pytest.mark.llm
+@RODADAS
+def test_de_verdade_extrai_o_modo_de_preparo_que_a_fonte_disse(rodar, rodada):
+    """Contraparte de utilidade do caso C3: sem isto, devolver instructions=null sempre passaria
+    no caso de medida no preparo sem provar nada. Anular tudo e seguro, mas nao serve."""
+    r = rodar("preparo_extraido", _fonte("transcricao_preparo_sem_medida.txt"), rodada)
+    assert r.instructions and r.instructions.strip(), "a fonte tem passos e o modelo devolveu instructions=null"
+    assert not medicao.tem_medida(r.instructions), r.instructions
