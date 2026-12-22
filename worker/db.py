@@ -19,15 +19,20 @@ class ItemFila:
     attempts: int
 
 
-def _reivindicar(cli: Client, tabela: str, filtro) -> dict | None:
+def _reivindicar(cli: Client, tabela: str, filtro, *, antes_do_update=lambda: None) -> dict | None:
     """Pega a linha mais antiga elegível e a muda para `processing`.
 
     O UPDATE só vale se a linha ainda estiver `pending`: se outra passada ganhou,
     nada volta e tentamos o próximo candidato.
+
+    `antes_do_update` existe só para o teste de concorrência: ele roda entre o
+    SELECT do candidato e o UPDATE, e assim força as duas passadas a passarem pelo
+    SELECT antes de qualquer UPDATE. Em produção é um no-op.
     """
     candidatos = filtro(cli.table(tabela).select("id")).eq("status", "pending") \
         .order("created_at").execute().data
     for c in candidatos:
+        antes_do_update()
         res = (
             cli.table(tabela).update({"status": "processing"})
             .eq("id", c["id"]).eq("status", "pending").execute()
@@ -37,8 +42,8 @@ def _reivindicar(cli: Client, tabela: str, filtro) -> dict | None:
     return None
 
 
-def reivindicar_da_fila(cli: Client) -> ItemFila | None:
-    linha = _reivindicar(cli, "import_queue", lambda q: q)
+def reivindicar_da_fila(cli: Client, *, antes_do_update=lambda: None) -> ItemFila | None:
+    linha = _reivindicar(cli, "import_queue", lambda q: q, antes_do_update=antes_do_update)
     if linha is None:
         return None
     return ItemFila(
@@ -69,7 +74,11 @@ def falhar(cli: Client, item_id: str, mensagem: str, *, permanente: bool) -> Non
 
 
 def devolver_para_fila(cli: Client, item_id: str, mensagem: str) -> None:
+    # O SELECT seguido de UPDATE de `attempts` não é atômico de propósito: a
+    # reivindicação é o mutex (só quem tem a linha `processing` mexe nela) e há um
+    # único worker. Com um segundo worker ou recuperação de `processing` velho,
+    # vira `attempts = attempts + 1` atômico.
     atual = cli.table("import_queue").select("attempts").eq("id", item_id).single().execute().data
     cli.table("import_queue").update(
         {"status": "pending", "attempts": atual["attempts"] + 1, "error": mensagem}
-    ).eq("id", item_id).execute()
+    ).eq("id", item_id).eq("status", "processing").execute()

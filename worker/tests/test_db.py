@@ -5,8 +5,8 @@ from worker import config, db
 
 
 def test_reivindicar_muda_para_processing_e_devolve_a_mais_antiga(cli, fila):
-    fila("https://www.tiktok.com/@c/video/1", criada_em="2026-01-01")
     fila("https://www.tiktok.com/@c/video/2", criada_em="2026-01-02")
+    fila("https://www.tiktok.com/@c/video/1", criada_em="2026-01-01")
     item = db.reivindicar_da_fila(cli)
     assert item.url.endswith("/1")
     assert linha_de(cli, item.id)["status"] == "processing"
@@ -49,9 +49,27 @@ def test_devolver_para_fila_incrementa_tentativa(cli, fila):
     assert linha["status"] == "pending" and linha["attempts"] == 1
 
 
+def test_falhar_transitoria_devolve_para_a_fila_gastando_tentativa(cli, fila):
+    fila("https://www.tiktok.com/@c/video/1")
+    item = db.reivindicar_da_fila(cli)
+    db.falhar(cli, item.id, "timeout", permanente=False)
+    linha = linha_de(cli, item.id)
+    assert linha["status"] == "pending" and linha["attempts"] == 1
+
+
+def test_devolver_para_fila_nao_ressuscita_linha_ja_concluida(cli, fila):
+    fila("https://www.tiktok.com/@c/video/1")
+    item = db.reivindicar_da_fila(cli)
+    db.concluir(cli, item.id)
+    db.devolver_para_fila(cli, item.id, "chamada tardia")
+    linha = linha_de(cli, item.id)
+    assert linha["status"] == "done" and linha["attempts"] == 0
+
+
 def test_reivindicar_transcricao_colada_so_pega_quem_tem_carimbo(cli, receita):
     receita("https://www.tiktok.com/@c/video/9", status="pending", transcript_pasted_at=None)
     assert db.reivindicar_transcricao_colada(cli) is None
+    receita("https://www.tiktok.com/@c/video/7", status="complete", transcript_pasted_at="2025-01-01T00:00:00Z")
     receita("https://www.tiktok.com/@c/video/8", status="pending", transcript_pasted_at="2026-01-01T00:00:00Z")
     achada = db.reivindicar_transcricao_colada(cli)
     assert achada["source_url"].endswith("/8")
@@ -67,13 +85,17 @@ def test_config_reclama_a_variavel_que_falta(monkeypatch, tmp_path):
 
 
 def test_duas_passadas_concorrentes_nao_pegam_a_mesma_linha(fila):
-    """Com uma linha pending, duas passadas simultâneas (cada uma com seu cliente)
-    veem ambas a candidata. Só o guard `status = 'pending'` no UPDATE faz a perdedora
-    voltar sem linha. Asserta o resultado observável: exatamente uma reivindicou."""
+    """Uma linha pending, duas passadas (cada uma com seu cliente). A barreira garante
+    que ambas passaram pelo SELECT antes de qualquer UPDATE; só o guard
+    `status = 'pending'` no UPDATE faz a perdedora voltar sem linha.
+    Asserta o resultado observável: exatamente uma reivindicou."""
     from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
 
     fila("https://www.tiktok.com/@c/video/1")
     clientes = [db.cliente(config.carregar()) for _ in range(2)]
+    barreira = Barrier(2, timeout=10)
     with ThreadPoolExecutor(max_workers=2) as ex:
-        resultados = list(ex.map(db.reivindicar_da_fila, clientes))
+        resultados = list(ex.map(
+            lambda c: db.reivindicar_da_fila(c, antes_do_update=barreira.wait), clientes))
     assert sum(r is not None for r in resultados) == 1
