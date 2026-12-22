@@ -53,17 +53,18 @@ class _Mensagens:
 
 class ClienteLocal:
     def __init__(self, *, llama=None, caminho: Path | None = None, temperatura: float = 0.0,
-                 semente: int = 0, n_ctx: int = 8192, n_threads: int | None = None):
+                 semente: int = 0, schema_estrito: bool = False, n_ctx: int = 8192, n_threads: int | None = None):
         self._llama = llama
         self._caminho = caminho
         self._temperatura = temperatura
         self._semente = semente
+        self._schema_estrito = schema_estrito
         self._n_ctx = n_ctx
         self._n_threads = n_threads or os.cpu_count() or 4
         self.ultima_resposta: RespostaLocal | None = None
         self.messages = _Mensagens(self)
 
-    def _modelo(self):
+    def carregar_modelo(self):
         if self._llama is None:
             if not self._caminho:
                 raise ErroModeloLocal("caminho do modelo ausente: defina RECEITAS_MODELO_GGUF")
@@ -72,10 +73,21 @@ class ClienteLocal:
                                 n_threads=self._n_threads, seed=self._semente, verbose=False)
         return self._llama
 
+    def _schema(self, output_format) -> dict:
+        schema = output_format.model_json_schema()
+        if self._schema_estrito:
+            # raw_text e o campo de auditoria da quantidade, mas e opcional no schema (espelha o
+            # banco). Na decodificacao restrita o modelo o omitiria (null) em todo ingrediente:
+            # aqui ele vira obrigatorio, so para o modelo. "Sem trecho a citar, nao ha ingrediente."
+            ing = schema["$defs"]["IngredienteExtraido"]
+            ing["required"] = sorted({*ing.get("required", []), "raw_text"})
+            ing["properties"]["raw_text"] = {"type": "string", "title": "Raw Text"}
+        return schema
+
     def _pedir(self, system: str, pedido: str, output_format, max_tokens: int):
-        saida = self._modelo().create_chat_completion(
+        saida = self.carregar_modelo().create_chat_completion(
             messages=[{"role": "system", "content": system}, {"role": "user", "content": pedido}],
-            response_format={"type": "json_object", "schema": output_format.model_json_schema()},
+            response_format={"type": "json_object", "schema": self._schema(output_format)},
             temperature=self._temperatura,
             seed=self._semente,
             max_tokens=min(max_tokens, self._n_ctx // 2),

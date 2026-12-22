@@ -146,3 +146,30 @@ def test_caminho_do_modelo_vem_do_ambiente(monkeypatch, tmp_path):
     assert config.carregar().caminho_modelo == tmp_path / "m.gguf"
     monkeypatch.delenv("RECEITAS_MODELO_GGUF")
     assert config.carregar().caminho_modelo is None
+
+
+def _schema_enviado(llama):
+    return llama.chamadas[0]["response_format"]["schema"]
+
+
+def test_schema_estrito_obriga_raw_text_texto_em_todo_ingrediente(cfg):
+    """Sem isto a gramatica deixa o modelo omitir o campo de auditoria (null) em todo ingrediente."""
+    llama = _LlamaFalso()
+    extracao.extrair(texto="...", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
+                     cliente=ClienteLocal(llama=llama, schema_estrito=True))
+    ingrediente = _schema_enviado(llama)["$defs"]["IngredienteExtraido"]
+    assert "raw_text" in ingrediente["required"]
+    assert ingrediente["properties"]["raw_text"] == {"type": "string", "title": "Raw Text"}
+
+
+def test_schema_estrito_nao_muda_o_schema_original(cfg):
+    ClienteLocal(llama=_LlamaFalso(), schema_estrito=True).messages.parse(
+        model="x", max_tokens=10, output_format=ReceitaExtraida, output_config={}, system="s",
+        messages=[{"role": "user", "content": [{"type": "text", "text": "Transcrição:\nt"}]}])
+    assert "raw_text" not in ReceitaExtraida.model_json_schema()["$defs"]["IngredienteExtraido"]["required"]
+
+
+def test_por_padrao_o_schema_e_o_do_pydantic(cfg):
+    llama = _LlamaFalso()
+    _extrair(llama, cfg, texto="...")
+    assert "raw_text" not in _schema_enviado(llama)["$defs"]["IngredienteExtraido"]["required"]

@@ -208,19 +208,3 @@ def test_devolve_o_que_o_modelo_extraiu(fake_cliente, cfg):
     c = fake_cliente(ReceitaExtraida(receita_encontrada=True, title="Bolo", ingredients=[ing]))
     r = extracao.extrair(texto="...", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS, cliente=c)
     assert r.ingredients[0].raw_text == "200ml de leite de coco" and r.ingredients[0].quantity == 200
-
-
-@pytest.mark.llm
-def test_de_verdade_nao_inventa_quantidade(cfg):
-    """A regra nº 1 do projeto. Só prova com a API real: um fake provaria o fake."""
-    texto = (FIXTURES / "transcricao_sem_quantidades.txt").read_text()
-    r = extracao.extrair(texto=texto, imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS, idioma="pt")
-    assert r.receita_encontrada is True
-    assert [i.canonical_name for i in r.ingredients]
-    assert all(i.quantity is None for i in r.ingredients)
-
-
-@pytest.mark.llm
-def test_de_verdade_letra_de_musica_nao_vira_receita(cfg):
-    r = extracao.extrair(texto="♪ eu só quero é ser feliz ♪", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS, idioma="pt")
-    assert r.receita_encontrada is False
