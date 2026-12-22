@@ -13,12 +13,17 @@ describe("withDb: contrato de isolamento", () => {
       const alho = await idDe("alho");
       const sal = await idDe("sal");
       // como as Tasks 2 e 5: tira básico, põe alias num básico, cria básico novo e etiqueta própria
-      await db.from("assumed_basics").delete().eq("ingredient_id", alho);
-      await db.from("ingredient_aliases").insert({ ingredient_id: sal, alias: "sal grosso" });
-      const { data } = await db.from("ingredients").insert({ canonical_name: "tomate" }).select("id").single();
-      await db.from("assumed_basics").insert({ ingredient_id: data!.id });
-      await db.from("tags").insert({ name: "vegana", kind: "style" });
-      await db.from("ingredients").delete().eq("canonical_name", "cebola"); // apaga um básico
+      // Cada mutação precisa dar certo: uma que falha calada deixaria o teste verde sem provar nada.
+      const ok = <T extends { error: { message: string } | null }>(r: T, o: string): T => {
+        if (r.error) throw new Error(`${o}: ${r.error.message}`);
+        return r;
+      };
+      ok(await db.from("assumed_basics").delete().eq("ingredient_id", alho), "tirar básico");
+      ok(await db.from("ingredient_aliases").insert({ ingredient_id: sal, alias: "sal grosso" }), "alias");
+      const novo = ok(await db.from("ingredients").insert({ canonical_name: "tomate" }).select("id").single(), "tomate");
+      ok(await db.from("assumed_basics").insert({ ingredient_id: novo.data!.id }), "básico novo");
+      ok(await db.from("tags").insert({ name: "vegana", kind: "style" }), "etiqueta própria");
+      ok(await db.from("ingredients").delete().eq("canonical_name", "cebola"), "apagar básico"); // apaga um básico
     });
 
     await withDb(async () => {

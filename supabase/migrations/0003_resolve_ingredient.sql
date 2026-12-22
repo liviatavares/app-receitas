@@ -14,6 +14,10 @@
 
 -- Um nome normalizado = um ingrediente (spec 7.4). Também torna os acertos exato e
 -- por nome canônico determinísticos.
+-- REINDEX: o índice só é válido porque `normalize_ingredient` é declarada `immutable`
+-- embora chame `unaccent`, que é `stable`. Se o dicionário do `unaccent` mudar (ou
+-- a extensão for atualizada), as chaves já gravadas podem divergir da função:
+-- rode `reindex index ingredients_normalized_name_key`.
 create unique index ingredients_normalized_name_key
   on ingredients (normalize_ingredient(canonical_name));
 
