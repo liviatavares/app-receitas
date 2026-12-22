@@ -64,3 +64,16 @@ def test_config_reclama_a_variavel_que_falta(monkeypatch, tmp_path):
     monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:54321")
     with pytest.raises(RuntimeError, match="SUPABASE_SERVICE_ROLE_KEY"):
         config.carregar()
+
+
+def test_duas_passadas_concorrentes_nao_pegam_a_mesma_linha(fila):
+    """Com uma linha pending, duas passadas simultâneas (cada uma com seu cliente)
+    veem ambas a candidata. Só o guard `status = 'pending'` no UPDATE faz a perdedora
+    voltar sem linha. Asserta o resultado observável: exatamente uma reivindicou."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    fila("https://www.tiktok.com/@c/video/1")
+    clientes = [db.cliente(config.carregar()) for _ in range(2)]
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        resultados = list(ex.map(db.reivindicar_da_fila, clientes))
+    assert sum(r is not None for r in resultados) == 1
