@@ -14,8 +14,10 @@ O worker varre **duas** filas:
    sem esta segunda varredura a transcrição colada ficaria parada para sempre.
 
 Quando o download de um link morre de vez, o worker **cria** a linha em
-`recipes` (`source_url` = a URL da fila, `status = 'failed'`). É essa linha que
-dá a ela onde colar a transcrição.
+`recipes` (`source_url` = a URL da fila, `status = 'failed'`, e `title` = a
+própria URL da fila, porque `title` é `not null` e é tudo que o worker tem
+quando não há nada para extrair). É essa linha que dá a ela onde colar a
+transcrição.
 
 ## Regras
 
@@ -26,6 +28,9 @@ dá a ela onde colar a transcrição.
   insere** linhas novas, com uma exceção: se ela pediu extração nova depois da
   última correção, isto é, `manual_edit_at is null or transcript_pasted_at >
   manual_edit_at`, ele pode inserir ingredientes e etiquetas.
+  A comparação é estritamente `>`: se os dois carimbos caírem no mesmo
+  milissegundo, vale `false` e a inserção fica fechada. É a direção segura;
+  não troque por `>=`.
 - Se `transcript_pasted_at` está preenchido, `raw_transcript` é dela: o worker
   extrai a partir dele e **não o sobrescreve** com uma transcrição sua.
 
