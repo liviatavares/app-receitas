@@ -103,11 +103,13 @@ export default async function Ajustes() {
         <h2>Básicos presumidos ({basicos.length})</h2>
         <p>
           Coisas que o app trata como se sempre houvesse na cozinha: não contam como faltantes.
-          É uma lista de nomes, não uma categoria: tirar o alho daqui faz o alho voltar a faltar.
+          É uma lista de nomes, não uma categoria: tirar um item daqui faz ele voltar a contar como faltante, a não ser que esteja na despensa.
         </p>
         <SeletorIngrediente
           acoes={acoesDe(basicoAdicionarPorNome, confirmarApelidoBasico, criarNovoBasico)}
           sugestoes={sugestoes}
+          rotuloCampo="Ingrediente presumido"
+          rotuloBotao="Presumir"
         />
         <Lista itens={basicos} acao={tirarBasico} vazio="Nenhum básico presumido." />
       </section>
@@ -121,6 +123,8 @@ export default async function Ajustes() {
         <SeletorIngrediente
           acoes={acoesDe(noListAdicionarPorNome, confirmarApelidoNoList, criarNovoNoList)}
           sugestoes={sugestoes}
+          rotuloCampo="Ingrediente da no-list"
+          rotuloBotao="Adicionar à no-list"
         />
         <Lista itens={noList} acao={tirarDaNoList} vazio="A no-list está vazia." />
       </section>

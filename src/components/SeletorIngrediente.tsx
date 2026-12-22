@@ -28,6 +28,8 @@ export type SeletorIngredienteProps = {
   /** Mostra o campo secundário de quantidade. Padrão: false. */
   comQuantidade?: boolean;
   rotuloBotao?: string;
+  /** Texto do <label> do campo. Padrão: "Ingrediente". */
+  rotuloCampo?: string;
 };
 
 type Pendente = { nome: string; quantidade?: string; candidatos: Candidato[] };
@@ -37,6 +39,7 @@ export default function SeletorIngrediente({
   sugestoes,
   comQuantidade = false,
   rotuloBotao = "Adicionar",
+  rotuloCampo = "Ingrediente",
 }: SeletorIngredienteProps) {
   const idLista = useId();
   const [nome, setNome] = useState("");
@@ -82,7 +85,7 @@ export default function SeletorIngrediente({
   return (
     <div>
       <form onSubmit={enviar}>
-        <label htmlFor={`${idLista}-nome`}>Ingrediente</label>
+        <label htmlFor={`${idLista}-nome`}>{rotuloCampo}</label>
         <input
           id={`${idLista}-nome`}
           ref={campo}

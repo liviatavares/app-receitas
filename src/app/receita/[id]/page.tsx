@@ -135,7 +135,6 @@ export default async function Receita({ params }: { params: Promise<{ id: string
         {lista.length === 0 && <p>Nenhum ingrediente.</p>}
         <ul style={{ listStyle: "none", padding: 0 }}>
           {lista.map((i) => {
-            const rotulo = i.raw_text ?? i.ingredients.canonical_name;
             return (
               <li key={i.ingredient_id} style={{ padding: "8px 0", borderBottom: "1px solid #8884" }}>
                 <form action={salvar}>
@@ -144,7 +143,7 @@ export default async function Receita({ params }: { params: Promise<{ id: string
                     name="raw_text"
                     defaultValue={i.raw_text ?? ""}
                     placeholder={i.ingredients.canonical_name}
-                    aria-label={`Texto de ${rotulo}`}
+                    aria-label={`Texto de ${i.ingredients.canonical_name}`}
                     style={{ width: "100%", padding: 8, boxSizing: "border-box" }}
                   />
                   <input
@@ -152,14 +151,14 @@ export default async function Receita({ params }: { params: Promise<{ id: string
                     defaultValue={i.quantity ?? ""}
                     inputMode="decimal"
                     placeholder="qtd"
-                    aria-label={`Quantidade de ${rotulo}`}
+                    aria-label={`Quantidade de ${i.ingredients.canonical_name}`}
                     style={{ width: "5em", padding: 8, margin: "4px 4px 0 0" }}
                   />
                   <input
                     name="unit"
                     defaultValue={i.unit ?? ""}
                     placeholder="unid."
-                    aria-label={`Unidade de ${rotulo}`}
+                    aria-label={`Unidade de ${i.ingredients.canonical_name}`}
                     style={{ width: "5em", padding: 8, margin: "4px 4px 0 0" }}
                   />
                   <label style={{ marginRight: 8 }}>
@@ -169,7 +168,7 @@ export default async function Receita({ params }: { params: Promise<{ id: string
                 </form>
                 <form action={remover}>
                   <input type="hidden" name="ingredient_id" value={i.ingredient_id} />
-                  <button type="submit" aria-label={`Remover ${rotulo}`}>Remover</button>
+                  <button type="submit" aria-label={`Remover ${i.ingredients.canonical_name}`}>Remover</button>
                 </form>
               </li>
             );

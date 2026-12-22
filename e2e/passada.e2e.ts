@@ -145,7 +145,14 @@ test("ajustes: básicos presumidos e no-list", async ({ page }) => {
   vigiar(page);
   await page.goto("/ajustes");
 
-  // As duas seções têm campo e botão com o mesmo nome; só o título as separa.
+  // As duas seções têm campo e botão com nomes próprios (leitor de tela não vê o título),
+  // então cada um é achado na página inteira, sem escopo.
+  await expect(page.getByLabel("Ingrediente presumido")).toHaveCount(1);
+  await expect(page.getByLabel("Ingrediente da no-list")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Presumir" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Adicionar à no-list" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Adicionar", exact: true })).toHaveCount(0);
+
   const basicos = page.locator("section").filter({ hasText: "Básicos presumidos" });
   const noList = page.locator("section").filter({ hasText: "No-list" });
 
@@ -156,10 +163,10 @@ test("ajustes: básicos presumidos e no-list", async ({ page }) => {
   // Tirar um básico e devolver: a tela tem de refletir as duas vezes.
   // O teste parte de qualquer estado (ele mexe no banco de verdade).
   const remover = basicos.getByRole("button", { name: "Remover orégano" });
-  const campo = basicos.getByLabel("Ingrediente");
+  const campo = basicos.getByLabel("Ingrediente presumido");
   if ((await remover.count()) === 0) {
     await campo.fill("oregano");
-    await basicos.getByRole("button", { name: "Adicionar" }).click();
+    await basicos.getByRole("button", { name: "Presumir" }).click();
     await expect(remover).toBeVisible();
   }
 
@@ -168,7 +175,7 @@ test("ajustes: básicos presumidos e no-list", async ({ page }) => {
 
   // Sem acento continua caindo no mesmo ingrediente, sem perguntar nada.
   await campo.fill("oregano");
-  await basicos.getByRole("button", { name: "Adicionar" }).click();
+  await basicos.getByRole("button", { name: "Presumir" }).click();
   await expect(basicos.getByRole("group", { name: "Você quis dizer?" })).toHaveCount(0);
   await expect(remover).toBeVisible();
 });
@@ -180,7 +187,8 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   await page.goto("/");
   await page.getByRole("link", { name: "Arroz de forno com queijo" }).click();
   await expect(page.getByRole("heading", { name: "Arroz de forno com queijo", level: 1 })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Ver vídeo original" })).toBeVisible();
+  // A prova de origem tem de parecer link (o reset de CSS do template apagava o sublinhado).
+  await expect(page.getByRole("link", { name: "Ver vídeo original" })).toHaveCSS("text-decoration-line", "underline");
 
   // Ligar uma etiqueta à mão: o botão vira aria-pressed.
   const etiqueta = page.getByRole("button", { name: "janta" });
@@ -192,23 +200,22 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   );
 
   // Correção manual do texto de um ingrediente, e persiste depois do reload.
-  // O campo é achado pelo placeholder (o nome canônico), porque o aria-label
-  // passa a ser o próprio texto digitado depois de salvar.
-  const campoQueijo = page.locator('input[name="raw_text"][placeholder="queijo"]');
+  // O nome acessível é sempre o do ingrediente, antes e depois de salvar.
+  const campoQueijo = page.getByLabel("Texto de queijo", { exact: true });
   const valor = `200 g de queijo meia cura (${Date.now()})`;
   await campoQueijo.fill(valor);
   // Cada ingrediente é um formulário próprio: o Salvar tem de ser o da linha dele.
   await page.locator("li").filter({ has: campoQueijo }).getByRole("button", { name: "Salvar" }).click();
   await page.reload();
-  await expect(page.locator('input[name="raw_text"][placeholder="queijo"]')).toHaveValue(valor);
+  await expect(page.getByLabel("Texto de queijo", { exact: true })).toHaveValue(valor);
 
   // Salvar sem ter mexido em nada não pode gravar o nome canônico como se
   // fosse o texto da fonte (a regra que mais importa no projeto).
-  const campoArroz = page.locator('input[name="raw_text"][placeholder="arroz"]');
+  const campoArroz = page.getByLabel("Texto de arroz", { exact: true });
   const antesArroz = await campoArroz.inputValue();
   await page.locator("li").filter({ has: campoArroz }).getByRole("button", { name: "Salvar" }).click();
   await page.reload();
-  await expect(page.locator('input[name="raw_text"][placeholder="arroz"]')).toHaveValue(antesArroz);
+  await expect(page.getByLabel("Texto de arroz", { exact: true })).toHaveValue(antesArroz);
 
   // Colar transcrição: vai para a fila do worker, não vira receita na hora.
   await page.getByLabel("Transcrição").fill("bate o ovo, mistura com o arroz, leva ao forno");
