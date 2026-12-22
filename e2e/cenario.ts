@@ -8,10 +8,10 @@ export const SUPABASE = process.env.SUPABASE_URL ?? "http://127.0.0.1:54321";
 export const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 export const EMAIL = "voce@exemplo.com";
 
-export const VIDEO_INCOMPLETA = "https://www.tiktok.com/@cozinha/video/333";
-export const NA_FILA = "https://www.tiktok.com/@cozinha/video/555";
-export const JA_RECEITA = "https://www.tiktok.com/@cozinha/video/111";
-export const FALHADA_NA_FILA = "https://www.instagram.com/reel/CCC333/";
+export const VIDEO_INCOMPLETA = "https://tiktok.com/@cozinha/video/333";
+export const NA_FILA = "https://tiktok.com/@cozinha/video/555";
+export const JA_RECEITA = "https://tiktok.com/@cozinha/video/111";
+export const FALHADA_NA_FILA = "https://instagram.com/reel/CCC333";
 
 const cab = {
   apikey: SERVICE,
@@ -39,14 +39,14 @@ const RECEITAS = [
     tags: ["janta", "comfort"],
   },
   {
-    url: "https://www.tiktok.com/@cozinha/video/222", title: "Macarrão ao alho e óleo",
+    url: "https://tiktok.com/@cozinha/video/222", title: "Macarrão ao alho e óleo",
     status: "complete", servings: 1, plat: "tiktok",
     inst: "Cozinha o macarrão, doura o alho no azeite, junta tudo.",
     ings: [["macarrão", "200 g de macarrão"], ["alho", "4 dentes de alho"], ["azeite", "azeite a gosto"]],
     tags: ["almoço", "rápida"],
   },
   {
-    url: "https://www.instagram.com/reel/AAA111/", title: "Omelete de queijo",
+    url: "https://instagram.com/reel/AAA111", title: "Omelete de queijo",
     status: "complete", servings: 1, plat: "instagram", inst: "Bate os ovos, põe o queijo, dobra.",
     ings: [["ovo", "3 ovos"], ["queijo", "queijo ralado"], ["sal", "sal"]],
     tags: ["café da manhã", "rápida"],
@@ -58,14 +58,14 @@ const RECEITAS = [
     tags: ["almoço"],
   },
   {
-    url: "https://www.instagram.com/reel/BBB222/", title: "Salada de grão-de-bico",
+    url: "https://instagram.com/reel/BBB222", title: "Salada de grão-de-bico",
     status: "complete", servings: 2, plat: "instagram", inst: "Mistura tudo e tempera.",
     ings: [["grão-de-bico", "1 lata de grão-de-bico"], ["tomate", "2 tomates"],
            ["cenoura", "1 cenoura ralada"], ["manjericão", "folhas de manjericão"]],
     tags: ["almoço", "saudável"],
   },
   {
-    url: "https://www.tiktok.com/@cozinha/video/444", title: "Carbonara de bacon",
+    url: "https://tiktok.com/@cozinha/video/444", title: "Carbonara de bacon",
     status: "complete", servings: 2, plat: "tiktok", inst: "Macarrão, bacon, ovo e queijo.",
     ings: [["macarrão", "200 g"], ["bacon", "150 g de bacon"], ["ovo", "2 ovos"], ["queijo", "queijo"]],
     tags: ["janta", "comfort"],
@@ -128,12 +128,12 @@ export async function semear() {
   await rest("POST", "/no_list", [{ ingredient_id: ing["bacon"] }],
     "return=minimal,resolution=ignore-duplicates");
 
-  const naFila = [NA_FILA, "https://www.tiktok.com/@cozinha/video/666", FALHADA_NA_FILA]
+  const naFila = [NA_FILA, "https://tiktok.com/@cozinha/video/666", FALHADA_NA_FILA]
     .map((u) => `"${u}"`).join(",");
   await rest("DELETE", `/import_queue?url=in.(${naFila})`, undefined, "return=minimal");
   await rest("POST", "/import_queue", [
     { url: NA_FILA, source: "tiktok", status: "pending", error: null },
-    { url: "https://www.tiktok.com/@cozinha/video/666", source: "tiktok", status: "pending", error: null },
+    { url: "https://tiktok.com/@cozinha/video/666", source: "tiktok", status: "pending", error: null },
     { url: FALHADA_NA_FILA, source: "instagram", status: "failed",
       error: "yt-dlp: vídeo privado ou removido" },
   ], "return=minimal");

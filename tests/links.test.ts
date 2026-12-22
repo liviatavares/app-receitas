@@ -4,7 +4,7 @@ import { getDb } from "@/lib/supabase/db";
 import { extrairLinks, separarLinhas } from "@/lib/links";
 import { enfileirar, retentar } from "@/app/importar/actions";
 
-const TT = "https://www.tiktok.com/@a/video/123";
+const TT = "https://tiktok.com/@a/video/123";
 
 async function fila() {
   const { data, error } = await getDb().from("import_queue").select("url, source, status").order("url");
@@ -20,7 +20,7 @@ async function criarReceita(url: string) {
   const { error } = await getDb().from("recipes").insert({ title: "Já importada", status: "complete", source_url: url });
   if (error) throw new Error(error.message);
 }
-const oitentaEOito = Array.from({ length: 88 }, (_, i) => `https://www.tiktok.com/@a/video/${1000 + i}`).join("\n");
+const oitentaEOito = Array.from({ length: 88 }, (_, i) => `https://tiktok.com/@a/video/${1000 + i}`).join("\n");
 
 describe("extrairLinks", () => {
   it("extrai um link por linha e ignora lixo", () => {
@@ -30,8 +30,8 @@ describe("extrairLinks", () => {
       isso não é link
       https://www.instagram.com/reel/XYZ/
     `)).toEqual([
-      "https://www.tiktok.com/@a/video/123",
-      "https://www.instagram.com/reel/XYZ/",
+      "https://tiktok.com/@a/video/123",
+      "https://instagram.com/reel/XYZ",
     ]);
   });
 
@@ -46,10 +46,51 @@ describe("extrairLinks", () => {
     expect(extrairLinks("https://vm.tiktok.com/ZMabc/")).toEqual(["https://vm.tiktok.com/ZMabc/"]);
   });
 
+  // Cada variação abaixo vira a MESMA identidade; apagar a regra correspondente
+  // em `normalizar` quebra exatamente o teste dela.
+  it("www. e sem www. são o mesmo link", () => {
+    expect(extrairLinks("https://www.instagram.com/reel/XYZ\nhttps://instagram.com/reel/XYZ"))
+      .toEqual(["https://instagram.com/reel/XYZ"]);
+    expect(extrairLinks("https://www.tiktok.com/@a/video/1\nhttps://tiktok.com/@a/video/1"))
+      .toEqual(["https://tiktok.com/@a/video/1"]);
+  });
+
+  it("barra final e sem barra final são o mesmo link", () => {
+    expect(extrairLinks("https://instagram.com/reel/XYZ/\nhttps://instagram.com/reel/XYZ"))
+      .toEqual(["https://instagram.com/reel/XYZ"]);
+  });
+
+  it("http e https são o mesmo link, e a forma canônica é https", () => {
+    expect(extrairLinks("http://tiktok.com/@a/video/1\nhttps://tiktok.com/@a/video/1"))
+      .toEqual(["https://tiktok.com/@a/video/1"]);
+  });
+
+  it("host em maiúsculas é o mesmo link", () => {
+    expect(extrairLinks("https://WWW.TikTok.com/@a/video/1\nhttps://tiktok.com/@a/video/1"))
+      .toEqual(["https://tiktok.com/@a/video/1"]);
+  });
+
+  it("todas as variações juntas colapsam em uma só", () => {
+    expect(extrairLinks([
+      "http://www.instagram.com/reel/XYZ/?igsh=1",
+      "https://instagram.com/reel/XYZ/",
+      "https://WWW.instagram.com/reel/XYZ#f",
+      "https://instagram.com/reel/XYZ",
+    ].join("\n"))).toEqual(["https://instagram.com/reel/XYZ"]);
+  });
+
+  it("o encurtado vm.tiktok.com continua literal: barra final, esquema e caixa do caminho ficam como vieram", () => {
+    expect(extrairLinks("https://vm.tiktok.com/ZMabc/")).toEqual(["https://vm.tiktok.com/ZMabc/"]);
+    expect(extrairLinks("https://vm.tiktok.com/ZMabc")).toEqual(["https://vm.tiktok.com/ZMabc"]);
+    expect(extrairLinks("http://vm.tiktok.com/ZMAbc/")).toEqual(["http://vm.tiktok.com/ZMAbc/"]);
+    // e as duas formas dele não se fundem (identidade é o caminho inteiro)
+    expect(extrairLinks("https://vm.tiktok.com/ZMabc/\nhttps://vm.tiktok.com/ZMabc")).toHaveLength(2);
+  });
+
   it("tira fragmento e preserva a ordem da primeira ocorrência", () => {
     expect(extrairLinks(
       "https://www.instagram.com/reel/B/?igsh=1#x\nhttps://www.tiktok.com/@a/video/1\nhttps://www.instagram.com/reel/B/",
-    )).toEqual(["https://www.instagram.com/reel/B/", "https://www.tiktok.com/@a/video/1"]);
+    )).toEqual(["https://instagram.com/reel/B", "https://tiktok.com/@a/video/1"]);
   });
 
   it("devolve os descartados em ignorados, sem abortar o lote", () => {
@@ -81,10 +122,26 @@ describe("enfileirar", () => {
       expect(await receitas()).toEqual([]); // só a checagem contra a fila pode ter barrado
     }));
 
+  it("variantes do mesmo link em colagens diferentes não duplicam (fila e receita)", () =>
+    withDb(async () => {
+      expect(await enfileirar("https://www.instagram.com/reel/XYZ/")).toMatchObject({ enfileirados: 1 });
+      for (const variante of [
+        "https://instagram.com/reel/XYZ/",
+        "https://www.instagram.com/reel/XYZ",
+        "http://instagram.com/reel/XYZ",
+      ]) {
+        expect(await enfileirar(variante)).toMatchObject({ enfileirados: 0, repetidos: 1 });
+      }
+      expect(await fila()).toHaveLength(1);
+
+      await criarReceita("https://tiktok.com/@a/video/9"); // forma canônica, como o worker grava
+      expect(await enfileirar("https://www.tiktok.com/@a/video/9/")).toMatchObject({ enfileirados: 0, repetidos: 1 });
+    }));
+
   it("colar a mesma lista duas vezes não duplica nada", () =>
     withDb(async () => {
-      await criarReceita("https://www.tiktok.com/@a/video/1");
-      const lista = "https://www.tiktok.com/@a/video/1\nhttps://www.tiktok.com/@a/video/2\nhttps://www.instagram.com/reel/Z/";
+      await criarReceita("https://tiktok.com/@a/video/1");
+      const lista = "https://tiktok.com/@a/video/1\nhttps://tiktok.com/@a/video/2\nhttps://instagram.com/reel/Z";
       expect(await enfileirar(lista)).toMatchObject({ enfileirados: 2, repetidos: 1 });
       expect(await enfileirar(lista)).toMatchObject({ enfileirados: 0, repetidos: 3 });
       expect(await fila()).toHaveLength(2);
@@ -92,24 +149,25 @@ describe("enfileirar", () => {
 
   it("grava pendente com a origem e devolve os ignorados", () =>
     withDb(async () => {
-      const r = await enfileirar(`${TT}\nhttps://www.instagram.com/reel/Z/\nlixo`);
+      const r = await enfileirar(`${TT}\nhttps://instagram.com/reel/Z\nlixo`);
       expect(r).toEqual({ enfileirados: 2, repetidos: 0, ignorados: ["lixo"] });
       expect(await fila()).toEqual([
-        { url: "https://www.instagram.com/reel/Z/", source: "instagram", status: "pending" },
+        { url: "https://instagram.com/reel/Z", source: "instagram", status: "pending" },
         { url: TT, source: "tiktok", status: "pending" },
       ]);
     }));
 
-  it("o índice único sozinho segura a duplicata e não aborta o lote (corrida)", () =>
+  it("o índice único sozinho segura a duplicata e o upsert tolera o conflito no meio do lote", () =>
     withDb(async () => {
-      // Simula a segunda requisição que leu a fila vazia: insere direto o que a primeira já pôs.
+      // Sem corrida aqui: só o índice e o upsert, chamados à mão, em sequência.
+      // (A corrida de verdade é o teste seguinte.)
       await getDb().from("import_queue").insert({ url: TT, source: "tiktok" });
       const dup = await getDb().from("import_queue").insert({ url: TT, source: "tiktok" });
       expect(dup.error?.code).toBe("23505");
       // E o caminho de upsert tolera o conflito no meio de um lote.
       const { error } = await getDb()
         .from("import_queue")
-        .upsert([{ url: TT }, { url: "https://www.tiktok.com/@a/video/2" }], { onConflict: "url", ignoreDuplicates: true });
+        .upsert([{ url: TT }, { url: "https://tiktok.com/@a/video/2" }], { onConflict: "url", ignoreDuplicates: true });
       expect(error).toBeNull();
       expect(await fila()).toHaveLength(2);
     }));
@@ -117,7 +175,12 @@ describe("enfileirar", () => {
   it("duas colagens simultâneas da mesma lista: ambas resolvem e a fila fica com uma linha por link", () =>
     withDb(async () => {
       const lista = [1, 2, 3].map((n) => `https://www.tiktok.com/@a/video/${n}`).join("\n");
-      // Ambas conferem a fila vazia antes de qualquer insert: só o upsert com ignoreDuplicates evita o 23505.
+      // Este teste PRECISA ser concorrente, e não deve ser "consertado" para sequencial: é o único
+      // que cobre o `ignoreDuplicates` do upsert. Em sequência, a pré-checagem de `enfileirar` já
+      // barra a segunda chamada antes do insert e o upsert nunca vê conflito, então o teste passaria
+      // mesmo sem `ignoreDuplicates`. Nada garante o interleaving, mas com duas chamadas disparadas
+      // juntas é provável que ambas leiam a fila vazia; se isso for flaky, o certo é reforçar a
+      // corrida, nunca serializá-la.
       await Promise.all([enfileirar(lista), enfileirar(lista)]);
       expect(await fila()).toHaveLength(3); // contagem da fila, não o retorno (que na corrida pode superestimar)
     }));
@@ -142,16 +205,16 @@ describe("retentar", () => {
     withDb(async () => {
       const db = getDb();
       const { data } = await db.from("import_queue").insert([
-        { url: "https://www.tiktok.com/@a/video/1", status: "failed", error: "yt-dlp: 403" },
-        { url: "https://www.tiktok.com/@a/video/2", status: "processing" },
+        { url: "https://tiktok.com/@a/video/1", status: "failed", error: "yt-dlp: 403" },
+        { url: "https://tiktok.com/@a/video/2", status: "processing" },
       ]).select("id, url");
       const [falhou, processando] = [data!.find((r) => r.url.endsWith("/1"))!, data!.find((r) => r.url.endsWith("/2"))!];
       await retentar(falhou.id); // update na linha existente: a unique não interfere
       await retentar(processando.id);
       const { data: depois } = await db.from("import_queue").select("url, status, error").order("url");
       expect(depois).toEqual([
-        { url: "https://www.tiktok.com/@a/video/1", status: "pending", error: null },
-        { url: "https://www.tiktok.com/@a/video/2", status: "processing", error: null },
+        { url: "https://tiktok.com/@a/video/1", status: "pending", error: null },
+        { url: "https://tiktok.com/@a/video/2", status: "processing", error: null },
       ]);
     }));
 });

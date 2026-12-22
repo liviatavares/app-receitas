@@ -15,8 +15,10 @@ worker precisa respeitar.
 ## `source_url`
 
 O worker grava `recipes.source_url` **exatamente** como está em
-`import_queue.url`: a URL normalizada pela app (sem query nem fragmento; link
-`vm.tiktok.com` como veio). Nunca a URL crua colada, nunca a URL resolvida pelo
+`import_queue.url`: a forma canônica que a app calcula, `https://` + host em
+minúsculas sem `www.` + caminho sem barra final, sem query nem fragmento
+(`https://instagram.com/reel/XYZ`). O link `vm.tiktok.com` é a exceção: fica
+literal, como veio. Nunca a URL crua colada, nunca a URL resolvida pelo
 `yt-dlp`. A deduplicação da tela de importar compara por igualdade exata; um
 `source_url` em outra forma deixa de casar e uma nova colagem duplica a
 receita. Em particular, um link encurtado só é reconhecido se o worker gravar a

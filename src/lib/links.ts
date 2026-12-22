@@ -1,8 +1,9 @@
 // Pura e síncrona: sem rede, sem banco. Link encurtado NÃO é expandido aqui;
 // quem resolve o destino é o yt-dlp, no worker.
 
-const HOSTS_TIKTOK = new Set(["tiktok.com", "www.tiktok.com"]);
-const HOSTS_INSTAGRAM = new Set(["instagram.com", "www.instagram.com"]);
+// Já sem o "www." (tirado antes da comparação).
+const HOSTS_TIKTOK = new Set(["tiktok.com"]);
+const HOSTS_INSTAGRAM = new Set(["instagram.com"]);
 const HOST_ENCURTADO = "vm.tiktok.com";
 
 export type Origem = "tiktok" | "instagram";
@@ -11,7 +12,13 @@ export function origemDoLink(link: string): Origem {
   return new URL(link).hostname.includes("instagram") ? "instagram" : "tiktok";
 }
 
-/** Normaliza uma linha; null se não for link de um host aceito. */
+/**
+ * Normaliza uma linha; null se não for link de um host aceito. A forma devolvida é
+ * a canônica e é a identidade do vídeo (a deduplicação compara por igualdade
+ * exata): `https`, host em minúsculas sem `www.`, sem query nem fragmento e sem
+ * barra final. O worker grava `recipes.source_url` nesta mesma forma. O encurtado
+ * (`vm.tiktok.com`) não entra: o caminho inteiro dele é a identidade.
+ */
 function normalizar(linha: string): string | null {
   let u: URL;
   try {
@@ -25,8 +32,9 @@ function normalizar(linha: string): string | null {
     // No encurtado o caminho inteiro é a identidade; fica como veio.
     return u.href;
   }
-  if (!HOSTS_TIKTOK.has(host) && !HOSTS_INSTAGRAM.has(host)) return null;
-  return u.origin + u.pathname; // sem query nem fragmento
+  const semWww = host.replace(/^www\./, "");
+  if (!HOSTS_TIKTOK.has(semWww) && !HOSTS_INSTAGRAM.has(semWww)) return null;
+  return "https://" + semWww + u.pathname.replace(/\/$/, "");
 }
 
 /** Quebra por linha; devolve os links normalizados e deduplicados, e as linhas descartadas. */

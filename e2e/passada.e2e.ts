@@ -235,12 +235,13 @@ test("importar: colar links, repetidos, ignorados e retentar", async ({ page }) 
   await expect(page.getByRole("heading", { name: "Pendentes", exact: false })).toBeVisible();
   await expect(page.getByRole("alert")).toContainText(/worker precisa rodar/);
 
-  const novo = `https://www.tiktok.com/@cozinha/video/${Date.now()}`;
+  const id = Date.now();
+  const novo = `https://tiktok.com/@cozinha/video/${id}`; // forma canônica, a que a tela mostra
   await page.getByPlaceholder(/Cole aqui os links/).fill(
     [
-      novo,
-      NA_FILA, // já está na fila
-      JA_RECEITA, // já virou receita
+      `https://www.tiktok.com/@cozinha/video/${id}/?is_from_webapp=1`, // variante: vira o `novo`
+      NA_FILA.replace("https://", "https://www.") + "/", // já está na fila, em outra grafia
+      JA_RECEITA.replace("https://", "http://www."), // já virou receita, em outra grafia
       "não é link nenhum",
       "https://tiktok.com.malicioso.test/@x/video/1", // host parecido
     ].join("\n"),
@@ -255,7 +256,7 @@ test("importar: colar links, repetidos, ignorados e retentar", async ({ page }) 
   await expect(page.getByText(novo)).toBeVisible();
 
   // Colar de novo a mesma coisa não duplica.
-  await page.getByPlaceholder(/Cole aqui os links/).fill(novo);
+  await page.getByPlaceholder(/Cole aqui os links/).fill(`${novo}/`);
   await page.getByRole("button", { name: "Enfileirar" }).click();
   await expect(page.locator('p[role="status"]')).toContainText("0 enfileirados");
   await expect(page.locator('p[role="status"]')).toContainText("1 repetido");
