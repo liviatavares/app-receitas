@@ -54,3 +54,7 @@ next-env.d.ts
 AGENTS.md
 CLAUDE.md
 /docs/superpowers/
+!.env.worker.example
+.env.worker
+worker/.venv/
+__pycache__/

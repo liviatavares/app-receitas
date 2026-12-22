@@ -1,0 +1,75 @@
+"""Acesso ao banco: reivindicação das duas filas e fechamento dos itens."""
+from dataclasses import dataclass
+
+from supabase import Client, create_client
+
+from .config import Config
+
+
+def cliente(cfg: Config) -> Client:
+    # service role: o worker é código confiável na máquina do dono e ignora RLS.
+    return create_client(cfg.supabase_url, cfg.service_role_key)
+
+
+@dataclass
+class ItemFila:
+    id: str
+    url: str
+    source: str
+    attempts: int
+
+
+def _reivindicar(cli: Client, tabela: str, filtro) -> dict | None:
+    """Pega a linha mais antiga elegível e a muda para `processing`.
+
+    O UPDATE só vale se a linha ainda estiver `pending`: se outra passada ganhou,
+    nada volta e tentamos o próximo candidato.
+    """
+    candidatos = filtro(cli.table(tabela).select("id")).eq("status", "pending") \
+        .order("created_at").execute().data
+    for c in candidatos:
+        res = (
+            cli.table(tabela).update({"status": "processing"})
+            .eq("id", c["id"]).eq("status", "pending").execute()
+        )
+        if res.data:
+            return res.data[0]
+    return None
+
+
+def reivindicar_da_fila(cli: Client) -> ItemFila | None:
+    linha = _reivindicar(cli, "import_queue", lambda q: q)
+    if linha is None:
+        return None
+    return ItemFila(
+        id=linha["id"], url=linha["url"],
+        source=linha["source"], attempts=linha["attempts"],
+    )
+
+
+def reivindicar_transcricao_colada(cli: Client) -> dict | None:
+    return _reivindicar(
+        cli, "recipes", lambda q: q.not_.is_("transcript_pasted_at", "null")
+    )
+
+
+def concluir(cli: Client, item_id: str) -> None:
+    cli.table("import_queue").update({"status": "done"}).eq("id", item_id).execute()
+
+
+def falhar(cli: Client, item_id: str, mensagem: str, *, permanente: bool) -> None:
+    """Falha permanente fecha como `failed` sem gastar tentativa; a transitória
+    devolve o item à fila (ver `devolver_para_fila`)."""
+    if not permanente:
+        devolver_para_fila(cli, item_id, mensagem)
+        return
+    cli.table("import_queue").update(
+        {"status": "failed", "error": mensagem}
+    ).eq("id", item_id).execute()
+
+
+def devolver_para_fila(cli: Client, item_id: str, mensagem: str) -> None:
+    atual = cli.table("import_queue").select("attempts").eq("id", item_id).single().execute().data
+    cli.table("import_queue").update(
+        {"status": "pending", "attempts": atual["attempts"] + 1, "error": mensagem}
+    ).eq("id", item_id).execute()
