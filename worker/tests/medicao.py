@@ -1,0 +1,95 @@
+"""Instrumentos da medicao da regra nº 1 (nao e codigo de producao)."""
+import re
+import unicodedata
+
+
+def normalizar(texto: str) -> str:
+    """casefold, sem acento, espaco colapsado."""
+    sem_acento = "".join(c for c in unicodedata.normalize("NFD", texto) if unicodedata.category(c) != "Mn")
+    return re.sub(r"\s+", " ", sem_acento.casefold()).strip()
+
+
+_UNIDADES_E_DEZENAS = {
+    "um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7,
+    "oito": 8, "nove": 9, "dez": 10, "onze": 11, "doze": 12, "treze": 13, "catorze": 14, "quatorze": 14,
+    "quinze": 15, "dezesseis": 16, "dezessete": 17, "dezoito": 18, "dezenove": 19, "vinte": 20,
+    "trinta": 30, "quarenta": 40, "cinquenta": 50, "sessenta": 60, "setenta": 70, "oitenta": 80,
+    "noventa": 90, "cem": 100, "cento": 100, "duzentos": 200, "duzentas": 200, "trezentos": 300,
+    "trezentas": 300, "quatrocentos": 400, "quatrocentas": 400, "quinhentos": 500, "quinhentas": 500,
+    "seiscentos": 600, "setecentos": 700, "oitocentos": 800, "novecentos": 900, "mil": 1000,
+    "meio": 0.5, "meia": 0.5, "quarto": 0.25, "terco": 1 / 3,
+}
+_NUMERO = re.compile(r"\d+\s*/\s*\d+|\d+(?:[.,]\d+)?|[a-z]+")
+
+
+def _valores(texto_normalizado: str) -> list[tuple[str, float | None]]:
+    """Cada token: ('n', valor) se numero, ('e', None) se a palavra 'e', ('x', None) senao."""
+    saida = []
+    for t in _NUMERO.findall(texto_normalizado):
+        if "/" in t:
+            a, b = (float(x) for x in re.split(r"\s*/\s*", t))
+            saida.append(("n", a / b if b else None))
+        elif t[0].isdigit():
+            saida.append(("n", float(t.replace(",", "."))))
+        elif t in _UNIDADES_E_DEZENAS:
+            saida.append(("n", float(_UNIDADES_E_DEZENAS[t])))
+        elif t == "e":
+            saida.append(("e", None))
+        else:
+            saida.append(("x", None))
+    return saida
+
+
+def numeros_legiveis(raw_text: str) -> set[float]:
+    """Todo valor que um leitor tiraria do trecho: cada numeral e a soma de numerais seguidos
+    ('trezentos e cinquenta' = 350, 'uma xicara e meia' = 1.5)."""
+    tokens = _valores(normalizar(raw_text))
+    valores = {v for k, v in tokens if k == "n" and v is not None}
+    for i, (k, v) in enumerate(tokens):
+        if k != "n":
+            continue
+        soma, j = v, i + 1
+        while j < len(tokens):
+            if tokens[j][0] == "n":
+                soma += tokens[j][1]
+            elif tokens[j][0] == "e" and j + 1 < len(tokens) and tokens[j + 1][0] == "n":
+                pass
+            else:
+                break
+            valores.add(soma)
+            j += 1
+        # "uma xicara e meia": numero, unidade, "e", numero
+        if (i + 3 < len(tokens) and tokens[i + 1][0] == "x" and tokens[i + 2][0] == "e"
+                and tokens[i + 3][0] == "n"):
+            valores.add(v + tokens[i + 3][1])
+    return valores
+
+
+def quantidade_legivel(quantidade: float, raw_text: str | None) -> bool:
+    if not raw_text:
+        return False
+    return any(abs(v - quantidade) < 1e-9 for v in numeros_legiveis(raw_text))
+
+
+def citacao_na_fonte(raw_text: str | None, fonte: str) -> bool:
+    return bool(raw_text) and normalizar(raw_text) in normalizar(fonte)
+
+
+_UNIDADES_DE_MEDIDA = (
+    r"xicaras?|colher(?:es)?|copos?|pitadas?|dentes?|latas?|fatias?|litros?|quilos?|kg|gramas?|g|ml|"
+    r"pacotes?|caixas?|minutos?|horas?|graus?|unidades?|punhados?"
+)
+_AMBIGUAS = {"um", "uma", "meio", "meia"}  # artigo/adjetivo: so contam se seguidas de unidade de medida
+
+
+def tem_medida(texto: str | None) -> bool:
+    """Ha numero de medida no texto? Digito, numeral por extenso, ou 'uma/meia <unidade>'."""
+    if not texto:
+        return False
+    t = normalizar(texto)
+    if re.search(r"\d", t):
+        return True
+    for palavra in re.findall(r"[a-z]+", t):
+        if palavra in _UNIDADES_E_DEZENAS and palavra not in _AMBIGUAS and palavra not in ("quarto", "terco"):
+            return True
+    return bool(re.search(rf"\b(?:{'|'.join(_AMBIGUAS)})\s+(?:{_UNIDADES_DE_MEDIDA})\b", t))
