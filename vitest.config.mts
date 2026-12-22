@@ -8,6 +8,8 @@ export default defineConfig({
   test: {
     // Os testes batem em Postgres de verdade (stack local do Supabase), não em DOM.
     environment: "node",
+    // Só os testes de integração; a passada de navegador roda no Playwright.
+    include: ["tests/**/*.test.ts"],
     testTimeout: 20_000,
     hookTimeout: 20_000,
     setupFiles: ["./tests/setup-env.ts"],

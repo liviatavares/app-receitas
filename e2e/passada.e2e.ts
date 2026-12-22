@@ -1,0 +1,286 @@
+import { test, expect, type Page } from "@playwright/test";
+import { FALHADA_NA_FILA, JA_RECEITA, NA_FILA, SERVICE, SUPABASE, VIDEO_INCOMPLETA } from "./cenario";
+
+/**
+ * A passada de navegador. Os testes de integração (Vitest) cobrem as ações do
+ * servidor contra Postgres de verdade; o que falta é o clique: hidratação,
+ * foco, datalist, e o caminho de cancelar o diálogo de ingrediente.
+ *
+ * Pré-requisitos: stack local do Supabase de pé, `.env.test` gerado
+ * (`npm run test:env`), usuário confirmado com o e-mail da allowlist, e
+ * algumas receitas no banco.
+ */
+
+
+test.describe.configure({ mode: "serial" });
+
+/** Id de uma receita pelo source_url (a home não lista receita fora de complete/incomplete). */
+async function idDaReceita(sourceUrl: string): Promise<string> {
+  const r = await fetch(
+    `${SUPABASE}/rest/v1/recipes?select=id&source_url=eq.${encodeURIComponent(sourceUrl)}`,
+    { headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` } },
+  );
+  const [linha] = await r.json();
+  if (!linha) throw new Error(`receita não encontrada: ${sourceUrl}`);
+  return linha.id as string;
+}
+
+/** Garante uma linha falhada na fila (a passada anterior pode tê-la retentado). */
+async function garantirFalhada() {
+  const url = FALHADA_NA_FILA;
+  await fetch(`${SUPABASE}/rest/v1/import_queue?url=eq.${encodeURIComponent(url)}`, {
+    method: "DELETE",
+    headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` },
+  });
+  await fetch(`${SUPABASE}/rest/v1/import_queue`, {
+    method: "POST",
+    headers: {
+      apikey: SERVICE,
+      Authorization: `Bearer ${SERVICE}`,
+      "Content-Type": "application/json",
+      Prefer: "return=minimal",
+    },
+    body: JSON.stringify({
+      url,
+      source: "instagram",
+      status: "failed",
+      error: "yt-dlp: vídeo privado ou removido",
+    }),
+  });
+}
+
+/** Apaga um ingrediente pelo nome, para a passada poder rodar de novo. */
+async function apagarIngrediente(nome: string) {
+  if (!SERVICE) return;
+  await fetch(`${SUPABASE}/rest/v1/ingredients?canonical_name=eq.${encodeURIComponent(nome)}`, {
+    method: "DELETE",
+    headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` },
+  });
+}
+
+/** Erros de console e exceções: é aqui que um erro de hidratação apareceria. */
+const problemas: string[] = [];
+function vigiar(page: Page) {
+  page.on("console", (m) => {
+    if (m.type() === "error") problemas.push(`console.error: ${m.text()}`);
+  });
+  page.on("pageerror", (e) => problemas.push(`pageerror: ${e.message}`));
+}
+
+test.beforeAll(async () => {
+  await apagarIngrediente("azeitona");
+});
+
+test("home: as três faixas, busca e filtro por etiqueta", async ({ page }) => {
+  vigiar(page);
+  await page.goto("/");
+
+  await expect(page.getByRole("heading", { name: /DÁ PRA FAZER AGORA/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /FALTA 1 COISA/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /FALTA 2 OU MAIS/ })).toBeVisible();
+
+  // Uma receita cujos ingredientes estão todos na despensa ou nos básicos.
+  await expect(page.getByRole("link", { name: /Omelete de queijo/ })).toBeVisible();
+
+  await page.getByPlaceholder("Buscar pelo título").fill("omelete");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/q=omelete/);
+  await expect(page.getByRole("link", { name: /Omelete de queijo/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Macarrão ao alho/ })).toHaveCount(0);
+
+  // Busca sem acento tem de achar o mesmo: a normalização é o risco nº 1 da spec.
+  await page.goto("/?q=macarrao");
+  await expect(page.getByRole("link", { name: /Macarrão ao alho/ })).toBeVisible();
+
+  await page.goto("/");
+  await page.getByRole("checkbox", { name: "café da manhã" }).check();
+  await page.getByRole("button", { name: /filtrar|aplicar|buscar/i }).first().click();
+  await expect(page.getByRole("link", { name: /Omelete de queijo/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Salada de grão-de-bico/ })).toHaveCount(0);
+});
+
+test("despensa: autofoco, datalist, adicionar, cancelar o diálogo, remover", async ({ page }) => {
+  vigiar(page);
+  await page.goto("/despensa");
+
+  const campo = page.getByLabel("Ingrediente");
+
+  // O campo recebe o foco na montagem (adicionar vários seguidos é o uso real).
+  await expect(campo).toBeFocused();
+
+  // O datalist do autocomplete está no DOM, com os nomes do banco.
+  const opcoes = page.locator("datalist option");
+  expect(await opcoes.count()).toBeGreaterThan(5);
+  await expect(page.locator('datalist option[value="cebola"]')).toHaveCount(1);
+
+  // Exato sem acento: "manjericao" tem de cair em "manjericão", sem perguntar nada.
+  await campo.fill("manjericao");
+  await page.getByRole("button", { name: "Adicionar" }).click();
+  await expect(page.getByText("manjericão", { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole("group", { name: "Você quis dizer?" })).toHaveCount(0);
+  // Campo limpo e com o foco de volta, para o próximo item.
+  await expect(campo).toHaveValue("");
+  await expect(campo).toBeFocused();
+
+  // Só parecido: "azeitona" x "azeite" fica acima do piso de similaridade.
+  await campo.fill("azeitona");
+  await page.getByRole("button", { name: "Adicionar" }).click();
+  const dialogo = page.getByRole("group", { name: "Você quis dizer?" });
+  await expect(dialogo).toBeVisible();
+  await expect(dialogo.getByRole("button", { name: /Sim, é azeite/ })).toBeVisible();
+  await expect(dialogo.getByRole("button", { name: /Não, criar/ })).toBeVisible();
+
+  // Cancelar: some o diálogo, o texto digitado continua lá, o foco volta.
+  await dialogo.getByRole("button", { name: "Cancelar" }).click();
+  await expect(dialogo).toHaveCount(0);
+  await expect(campo).toHaveValue("azeitona");
+  await expect(campo).toBeFocused();
+  // E nada foi gravado pelo caminho do cancelar.
+  await expect(page.getByRole("button", { name: "Remover azeitona" })).toHaveCount(0);
+
+  // De novo, agora criando mesmo.
+  await page.getByRole("button", { name: "Adicionar" }).click();
+  await expect(dialogo).toBeVisible();
+  await dialogo.getByRole("button", { name: /Não, criar/ }).click();
+  await expect(dialogo).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remover azeitona" })).toBeVisible();
+
+  // Remover tira da lista.
+  await page.getByRole("button", { name: "Remover azeitona" }).click();
+  await expect(page.getByRole("button", { name: "Remover azeitona" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Remover manjericão" }).click();
+  await expect(page.getByRole("button", { name: "Remover manjericão" })).toHaveCount(0);
+});
+
+test("ajustes: básicos presumidos e no-list", async ({ page }) => {
+  vigiar(page);
+  await page.goto("/ajustes");
+
+  // As duas seções têm campo e botão com o mesmo nome; só o título as separa.
+  const basicos = page.locator("section").filter({ hasText: "Básicos presumidos" });
+  const noList = page.locator("section").filter({ hasText: "No-list" });
+
+  await expect(basicos.getByRole("heading", { name: /Básicos presumidos/ })).toBeVisible();
+  await expect(noList.getByRole("heading", { name: /No-list/ })).toBeVisible();
+  await expect(noList.getByRole("button", { name: "Remover bacon" })).toBeVisible();
+
+  // Tirar um básico e devolver: a tela tem de refletir as duas vezes.
+  // O teste parte de qualquer estado (ele mexe no banco de verdade).
+  const remover = basicos.getByRole("button", { name: "Remover orégano" });
+  const campo = basicos.getByLabel("Ingrediente");
+  if ((await remover.count()) === 0) {
+    await campo.fill("oregano");
+    await basicos.getByRole("button", { name: "Adicionar" }).click();
+    await expect(remover).toBeVisible();
+  }
+
+  await remover.click();
+  await expect(remover).toHaveCount(0);
+
+  // Sem acento continua caindo no mesmo ingrediente, sem perguntar nada.
+  await campo.fill("oregano");
+  await basicos.getByRole("button", { name: "Adicionar" }).click();
+  await expect(basicos.getByRole("group", { name: "Você quis dizer?" })).toHaveCount(0);
+  await expect(remover).toBeVisible();
+});
+
+test("receita: etiqueta, correção manual e transcrição colada", async ({ page }) => {
+  vigiar(page);
+  // Vai direto pela URL: depois de uma transcrição colada a receita fica
+  // `pending` e some de todas as telas — é o achado "Precisam de você" da
+  // revisão final, e é o que impede chegar aqui pela home.
+  await page.goto(`/receita/${await idDaReceita(VIDEO_INCOMPLETA)}`);
+  await expect(page.getByRole("heading", { name: "Arroz de forno com queijo", level: 1 })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ver vídeo original" })).toBeVisible();
+
+  // Ligar uma etiqueta à mão: o botão vira aria-pressed.
+  const etiqueta = page.getByRole("button", { name: "janta" });
+  const antes = await etiqueta.getAttribute("aria-pressed");
+  await etiqueta.click();
+  await expect(page.getByRole("button", { name: "janta" })).toHaveAttribute(
+    "aria-pressed",
+    antes === "true" ? "false" : "true",
+  );
+
+  // Correção manual do texto de um ingrediente, e persiste depois do reload.
+  // O campo é achado pelo placeholder (o nome canônico), porque o aria-label
+  // passa a ser o próprio texto digitado depois de salvar.
+  const campoQueijo = page.locator('input[name="raw_text"][placeholder="queijo"]');
+  const valor = `200 g de queijo meia cura (${Date.now()})`;
+  await campoQueijo.fill(valor);
+  // Cada ingrediente é um formulário próprio: o Salvar tem de ser o da linha dele.
+  await page.locator("li").filter({ has: campoQueijo }).getByRole("button", { name: "Salvar" }).click();
+  await page.reload();
+  await expect(page.locator('input[name="raw_text"][placeholder="queijo"]')).toHaveValue(valor);
+
+  // Salvar sem ter mexido em nada não pode gravar o nome canônico como se
+  // fosse o texto da fonte (a regra que mais importa no projeto).
+  const campoArroz = page.locator('input[name="raw_text"][placeholder="arroz"]');
+  const antesArroz = await campoArroz.inputValue();
+  await page.locator("li").filter({ has: campoArroz }).getByRole("button", { name: "Salvar" }).click();
+  await page.reload();
+  await expect(page.locator('input[name="raw_text"][placeholder="arroz"]')).toHaveValue(antesArroz);
+
+  // Colar transcrição: vai para a fila do worker, não vira receita na hora.
+  await page.getByLabel("Transcrição").fill("bate o ovo, mistura com o arroz, leva ao forno");
+  await page.getByRole("button", { name: "Enviar transcrição" }).click();
+  await expect(page.getByText(/pendente|fila|worker/i).first()).toBeVisible();
+});
+
+test("importar: colar links, repetidos, ignorados e retentar", async ({ page }) => {
+  vigiar(page);
+  await garantirFalhada();
+  await page.goto("/importar");
+
+  await expect(page.getByRole("heading", { name: "Pendentes", exact: false })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText(/worker precisa rodar/);
+
+  const novo = `https://www.tiktok.com/@cozinha/video/${Date.now()}`;
+  await page.getByPlaceholder(/Cole aqui os links/).fill(
+    [
+      novo,
+      NA_FILA, // já está na fila
+      JA_RECEITA, // já virou receita
+      "não é link nenhum",
+      "https://tiktok.com.malicioso.test/@x/video/1", // host parecido
+    ].join("\n"),
+  );
+  await page.getByRole("button", { name: "Enfileirar" }).click();
+
+  await expect(page.locator('p[role="status"]')).toContainText("1 enfileirado");
+  await expect(page.locator('p[role="status"]')).toContainText("2 repetidos");
+  await expect(page.locator('p[role="status"]')).toContainText("2 ignorados");
+  await expect(page.getByText("Ignorado: não é link nenhum")).toBeVisible();
+  await expect(page.getByText(/Ignorado: https:\/\/tiktok\.com\.malicioso/)).toBeVisible();
+  await expect(page.getByText(novo)).toBeVisible();
+
+  // Colar de novo a mesma coisa não duplica.
+  await page.getByPlaceholder(/Cole aqui os links/).fill(novo);
+  await page.getByRole("button", { name: "Enfileirar" }).click();
+  await expect(page.locator('p[role="status"]')).toContainText("0 enfileirados");
+  await expect(page.locator('p[role="status"]')).toContainText("1 repetido");
+  expect(await page.getByText(novo).count()).toBe(1);
+
+  // Retentar devolve a linha que falhou para pendente.
+  await expect(page.getByRole("heading", { name: /Falharam/ })).toBeVisible();
+  await page.getByRole("button", { name: "Tentar de novo" }).first().click();
+  await expect(page.getByRole("heading", { name: /Falharam/ })).toHaveCount(0);
+});
+
+test("nav liga as quatro telas", async ({ page }) => {
+  vigiar(page);
+  await page.goto("/");
+  for (const [nome, url] of [
+    ["Despensa", /\/despensa$/],
+    ["Importar", /\/importar$/],
+    ["Ajustes", /\/ajustes$/],
+    ["Receitas", /\/$/],
+  ] as const) {
+    await page.getByRole("link", { name: nome, exact: true }).click();
+    await expect(page).toHaveURL(url);
+  }
+});
+
+test("nenhum erro de console ou de hidratação na passada inteira", async () => {
+  expect(problemas).toEqual([]);
+});

@@ -235,6 +235,30 @@ npx supabase db reset   # derruba, recria e reaplica tudo, com o seed
 Esquecer o `db reset` é a causa mais comum de teste que falha dizendo que
 uma tabela ou coluna não existe.
 
+### A passada de navegador
+
+O `npm test` cobre as ações do servidor; o que ele não alcança é o clique.
+A passada de navegador roda num Chromium headless, pelo Playwright, e
+cobre o que nenhum teste de ação consegue: hidratação, foco, o dropdown do
+datalist, o caminho de **cancelar** o diálogo de "você quis dizer…?", e o
+login inteiro pelo link mágico — é o único jeito de exercitar o PKCE de
+ponta a ponta, porque o verificador é gravado no navegador quando o link é
+pedido e só o mesmo navegador consegue trocar o código por sessão depois.
+
+```bash
+npx playwright install chromium   # uma vez, baixa o navegador (~130 MB)
+npm run test:navegador
+```
+
+Ela sobe o `next dev` sozinha se não houver um de pé, e semeia o próprio
+cenário (receitas, despensa, no-list e fila) em `e2e/cenario.ts`. Isso não é
+capricho: **o `npm test` limpa as tabelas a cada teste**, então qualquer dado
+posto à mão some na próxima rodada da suíte de integração. Por isso a passada
+é repetível em qualquer ordem — inclusive logo depois de um `npm test`.
+
+Um teste no fim falha se tiver aparecido qualquer `console.error` ou exceção
+de página durante a passada inteira: é ali que um erro de hidratação apareceria.
+
 ### Como os testes isolam o banco
 
 `withDb()`, em `tests/helpers/db.ts`, **não** é transação — `supabase-js`
