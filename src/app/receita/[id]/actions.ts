@@ -145,12 +145,15 @@ export async function alternarEtiqueta(recipeId: string, tagId: string): Promise
 /**
  * Saída de emergência do pipeline: guarda a transcrição e devolve a receita à
  * fila (`pending`); o worker retoma da etapa de extração, sem baixar mídia.
- * Não dispara extração aqui.
+ * Não dispara extração aqui. `transcript_pasted_at` é o que o worker enxerga: a
+ * receita não tem linha pendente em `import_queue`, então é por este carimbo que
+ * ele a descobre, e é ele que reabre a inserção de linhas numa receita curada
+ * (docs/contrato-worker.md). Não mexe em `manual_edit_at`.
  */
 export async function colarTranscricao(recipeId: string, texto: string): Promise<void> {
   const t = texto.trim();
   if (!t) throw new Error("Cole a transcrição antes de enviar.");
   const { error } = await getDb()
-    .from("recipes").update({ raw_transcript: t, status: "pending" }).eq("id", recipeId);
+    .from("recipes").update({ raw_transcript: t, status: "pending", transcript_pasted_at: new Date().toISOString() }).eq("id", recipeId);
   if (error) throw new Error(`Não consegui salvar a transcrição: ${error.message}`);
 }

@@ -1,0 +1,11 @@
+-- Marca de origem do `raw_transcript` e pedido de extração, numa coluna só.
+-- `colarTranscricao` carimba aqui o momento em que ela colou o texto à mão. Dois
+-- usos no contrato do worker (docs/contrato-worker.md):
+--   * descoberta: `status = 'pending' and transcript_pasted_at is not null` é uma
+--     fila que o worker varre ao lado de `import_queue` (a receita dela não tem
+--     linha pendente na fila, então só olhando a fila ela nunca seria extraída);
+--   * permissão de inserir: numa receita curada (`manual_edit_at` preenchido) o
+--     worker só insere linhas se `transcript_pasted_at > manual_edit_at`, isto é,
+--     se ela pediu extração nova depois da última correção dela.
+-- Também diz que o `raw_transcript` é dela: o worker não o sobrescreve.
+alter table recipes add column transcript_pasted_at timestamptz;

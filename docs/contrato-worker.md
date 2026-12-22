@@ -3,14 +3,43 @@
 Vale para o worker do plano 2 (extração). A app web grava o que está abaixo; o
 worker precisa respeitar.
 
+## Duas filas, e o que o worker cria
+
+O worker varre **duas** filas:
+
+1. `import_queue` com `status = 'pending'`: links novos.
+2. `recipes` com `status = 'pending' and transcript_pasted_at is not null`:
+   receitas para as quais ela colou uma transcrição (`colarTranscricao`). Elas não
+   têm linha pendente em `import_queue` (a delas está `done` ou `failed`), então
+   sem esta segunda varredura a transcrição colada ficaria parada para sempre.
+
+Quando o download de um link morre de vez, o worker **cria** a linha em
+`recipes` (`source_url` = a URL da fila, `status = 'failed'`). É essa linha que
+dá a ela onde colar a transcrição.
+
 ## Regras
 
 - Numa receita com `recipes.manual_edit_at` preenchido, o worker **nunca apaga**
   linhas de `recipe_tags` ou `recipe_ingredients`.
 - O worker **nunca sobrescreve** uma linha com `source = 'manual'`.
-- Nessa receita ele só **preenche campos nulos** de linhas existentes. Pode
-  **inserir** ingredientes (ou etiquetas) **somente se a receita não tem nenhuma
-  linha** desse tipo; havendo alguma, não insere nada.
+- Nessa receita ele só **preenche campos nulos** de linhas existentes, e **não
+  insere** linhas novas, com uma exceção: se ela pediu extração nova depois da
+  última correção, isto é, `manual_edit_at is null or transcript_pasted_at >
+  manual_edit_at`, ele pode inserir ingredientes e etiquetas.
+- Se `transcript_pasted_at` está preenchido, `raw_transcript` é dela: o worker
+  extrai a partir dele e **não o sobrescreve** com uma transcrição sua.
+
+## Por quê
+
+Uma linha apagada não registra intenção: se ela tirou uma etiqueta ou um
+ingrediente, a re-extração o colocaria de volta sem ninguém notar, pois um
+item removido é indistinguível de um nunca extraído. Por isso "a receita não tem
+linha" **não** serve de licença para inserir: desligar a única etiqueta, ou
+esvaziar a lista, também deixa a receita sem linha. O que registra intenção são
+os dois carimbos por receita: `manual_edit_at` diz que uma pessoa curou, e
+`transcript_pasted_at` diz que ela pediu extração nova. Vale o mais recente dos
+dois. Remover algo depois de colar carimba `manual_edit_at` de novo e fecha a
+exceção, então a extração não devolve o que ela acabou de tirar.
 
 ## `source_url`
 
@@ -24,15 +53,6 @@ literal, como veio. Nunca a URL crua colada, nunca a URL resolvida pelo
 receita. Em particular, um link encurtado só é reconhecido se o worker gravar a
 URL da fila como `source_url`, nunca a forma longa.
 
-## Por quê
-
-Uma linha apagada não registra intenção: se ela tirou uma etiqueta ou um
-ingrediente, a re-extração o colocaria de volta sem ninguém notar, pois um
-item removido é indistinguível de um nunca extraído; por isso, havendo linhas,
-nada é inserido. O carimbo por
-receita é o que diz ao worker que uma pessoa já curou esta receita; as suas
-edições valem por inteiro.
-
 ## O que carimba
 
 `manual_edit_at` é gravado por toda ação manual que muda algo: editar um
@@ -41,9 +61,10 @@ uma etiqueta. Salvar sem alterar nada não carimba.
 
 ## A tensão: transcrição colada
 
-`colarTranscricao` grava `raw_transcript` e volta `status` para `pending` de
-propósito: é um **pedido** de extração (vídeo que o `yt-dlp` não alcança, ou só
-com música). Essa receita pode ter `manual_edit_at` preenchido. A regra acima
-resolve os dois casos: se a receita saiu vazia (download falhou), o worker
-insere ingredientes a partir da transcrição; se ela já tem ingredientes e foi
-curada, o worker só preenche nulos e não insere nada.
+`colarTranscricao` grava `raw_transcript`, carimba `transcript_pasted_at` e volta
+`status` para `pending` de propósito: é um **pedido** de extração (vídeo que o
+`yt-dlp` não alcança, ou só com música). A receita pode já estar curada. A regra
+acima resolve: o pedido é mais recente que a última correção, então a inserção
+está liberada e o worker extrai do texto; se ela corrigir qualquer coisa depois,
+`manual_edit_at` passa à frente e o worker volta a só preencher nulos. Nenhum
+dos dois caminhos apaga ou sobrescreve o que é `manual`.

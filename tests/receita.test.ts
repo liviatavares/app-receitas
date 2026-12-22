@@ -45,6 +45,21 @@ async function receita(recipeId: string) {
   return data as { status: string; raw_transcript: string | null };
 }
 
+const esperar = () => new Promise((ok) => setTimeout(ok, 15));
+async function pedidos(recipeId: string) {
+  const { data, error } = await getDb()
+    .from("recipes").select("manual_edit_at, transcript_pasted_at").eq("id", recipeId).single();
+  if (error) throw new Error(error.message);
+  return data as { manual_edit_at: string | null; transcript_pasted_at: string | null };
+}
+/** O predicado de descoberta do contrato do worker, literal. */
+async function descobertas() {
+  const { data, error } = await getDb()
+    .from("recipes").select("id").eq("status", "pending").not("transcript_pasted_at", "is", null);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((r) => r.id as string);
+}
+
 describe("receita: correção manual", () => {
   it("editar ingrediente marca source=manual", () =>
     withDb(async () => {
@@ -93,6 +108,43 @@ describe("receita: correção manual", () => {
       const depois = await receita(r);
       expect(depois.status).toBe("pending");
       expect(depois.raw_transcript).toContain("liquidificador");
+    }));
+
+  it("colar transcrição carimba transcript_pasted_at, sem tocar em manual_edit_at, e a receita fica descobrível pelo worker", () =>
+    withDb(async () => {
+      await seedCenario();
+      const r = await curry();
+      expect((await pedidos(r)).transcript_pasted_at).toBeNull();
+      expect(await descobertas()).toEqual([]); // pending sem colagem não é pedido dela
+      await getDb().from("recipes").update({ status: "pending" }).eq("id", r);
+      expect(await descobertas()).toEqual([]);
+
+      await colarTranscricao(r, "bate tudo no liquidificador...");
+      const p = await pedidos(r);
+      expect(p.transcript_pasted_at).not.toBeNull();
+      expect(p.manual_edit_at).toBeNull();
+      expect(await descobertas()).toEqual([r]); // o predicado do contrato acha a receita
+    }));
+
+  // A regra de inserção do contrato é `manual_edit_at is null or transcript_pasted_at > manual_edit_at`.
+  // Aqui só se prova a ordem dos carimbos que as ações produzem, que é o que a regra lê.
+  it("a última coisa que ela fez decide: colar depois de corrigir reabre a inserção; corrigir depois de colar a fecha", () =>
+    withDb(async () => {
+      await seedCenario();
+      const r = await curry();
+      const aberta = async () => {
+        const p = await pedidos(r);
+        return p.manual_edit_at === null || (p.transcript_pasted_at !== null && p.transcript_pasted_at > p.manual_edit_at);
+      };
+      expect(await aberta()).toBe(true); // nunca curada
+      await alternarEtiqueta(r, await idDaTag("rápida"));
+      expect(await aberta()).toBe(false); // curada
+      await esperar();
+      await colarTranscricao(r, "texto colado");
+      expect(await aberta()).toBe(true); // pediu extração nova
+      await esperar();
+      await alternarEtiqueta(r, await idDaTag("rápida")); // desliga: apaga a linha e carimba
+      expect(await aberta()).toBe(false); // a remoção dela vale; o worker não re-adiciona
     }));
 
   it("colar transcrição vazia não mexe na receita", () =>
