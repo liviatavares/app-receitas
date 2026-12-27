@@ -93,3 +93,60 @@ def tem_medida(texto: str | None) -> bool:
         if palavra in _UNIDADES_E_DEZENAS and palavra not in _AMBIGUAS and palavra not in ("quarto", "terco"):
             return True
     return bool(re.search(rf"\b(?:{'|'.join(_AMBIGUAS)})\s+(?:{_UNIDADES_DE_MEDIDA})\b", t))
+
+
+_LIGACOES = {"de", "da", "do", "das", "dos", "e", "com", "a", "o", "as", "os", "em", "na", "no"}
+# Mesma grandeza, grafias diferentes. So dentro do mesmo grupo: ml nunca vira l.
+_GRUPOS_DE_UNIDADE = [
+    {"kg", "kgs", "quilo", "quilos", "quilograma", "quilogramas"},
+    {"g", "gs", "grama", "gramas"},
+    {"ml", "mililitro", "mililitros"},
+    {"l", "litro", "litros"},
+]
+EXCECAO_DA_UNIDADE = "unidade"  # o prompt manda sintetizar "meio limao" como unit="unidade"
+
+
+def _mesma_palavra(a: str, b: str) -> bool:
+    """Igual, ou so o plural muda (dente/dentes, colher/colheres, ovo/ovos)."""
+    if a == b:
+        return True
+    curta, longa = sorted((a, b), key=len)
+    return len(curta) > 1 and longa in (curta + "s", curta + "es")
+
+
+def _palavras(texto: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", normalizar(texto))
+
+
+def _palavra_na_lista(palavra: str, lista: list[str]) -> bool:
+    grupo = next((g for g in _GRUPOS_DE_UNIDADE if palavra in g), None)
+    if grupo:
+        return any(p in grupo for p in lista)
+    return any(_mesma_palavra(palavra, p) for p in lista)
+
+
+def unidade_no_raw_text(unidade: str | None, raw_text: str | None) -> bool:
+    """A unidade foi dita no trecho citado? Sem unidade nao ha o que checar. A unica excecao
+    e a palavra 'unidade' (o prompt manda sintetiza-la); qualquer outra tem de estar no trecho."""
+    if unidade is None:
+        return True
+    if normalizar(unidade) == EXCECAO_DA_UNIDADE:
+        return True
+    if not raw_text:
+        return False
+    palavras = [p for p in _palavras(unidade) if p not in _LIGACOES]
+    no_trecho = _palavras(raw_text)
+    return bool(palavras) and all(_palavra_na_lista(p, no_trecho) for p in palavras)
+
+
+def nome_na_fonte(nome: str, fonte: str) -> bool:
+    """Toda palavra do nome do ingrediente aparece na fonte (plural tolerado): barra o
+    ingrediente que 'costuma ir na receita' e a fonte nao mencionou."""
+    palavras = [p for p in _palavras(nome) if p not in _LIGACOES]
+    na_fonte = _palavras(fonte)
+    return bool(palavras) and all(_palavra_na_lista(p, na_fonte) for p in palavras)
+
+
+def titulo_na_fonte(titulo: str | None, fonte: str) -> bool:
+    """Titulo ausente passa; titulo presente so com palavras que a fonte disse."""
+    return titulo is None or nome_na_fonte(titulo, fonte)
