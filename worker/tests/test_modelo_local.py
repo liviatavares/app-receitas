@@ -64,7 +64,7 @@ def test_o_sistema_e_o_pedido_chegam_ao_modelo_como_texto_puro(cfg):
 
 def test_a_decodificacao_e_restrita_ao_schema_da_receita(cfg):
     llama = _LlamaFalso()
-    _extrair(llama, cfg, texto="...")
+    _extrair_com(llama, cfg, modo_instructions=None)
     formato = llama.chamadas[0]["response_format"]
     assert formato["type"] == "json_object"
     assert formato["schema"] == ReceitaExtraida.model_json_schema()
@@ -169,9 +169,9 @@ def test_schema_estrito_nao_muda_o_schema_original(cfg):
     assert "raw_text" not in ReceitaExtraida.model_json_schema()["$defs"]["IngredienteExtraido"]["required"]
 
 
-def test_por_padrao_o_schema_e_o_do_pydantic(cfg):
+def test_sem_modo_de_instructions_o_schema_e_o_do_pydantic(cfg):
     llama = _LlamaFalso()
-    _extrair(llama, cfg, texto="...")
+    _extrair_com(llama, cfg, modo_instructions=None)
     assert "raw_text" not in _schema_enviado(llama)["$defs"]["IngredienteExtraido"]["required"]
 
 
@@ -225,3 +225,87 @@ def test_cliente_que_le_imagem_de_verdade_nao_tem_o_que_ignorar(cfg, tmp_path):
     out = extracao.extrair(texto=None, imagens=[_png(tmp_path, 1)], legenda="x", cfg=cfg,
                            etiquetas=ETIQUETAS, cliente=cliente)
     assert out.imagens_ignoradas == 0
+
+
+# --- A1: este modelo omite campo opcional por atacado (instructions null em 25 de 25) ---
+
+def _extrair_com(llama, cfg, **opcoes):
+    return extracao.extrair(texto="...", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
+                            cliente=ClienteLocal(llama=llama, **opcoes))
+
+
+def test_modo_none_deixa_instructions_opcional_no_schema(cfg):
+    llama = _LlamaFalso()
+    _extrair_com(llama, cfg, modo_instructions=None)
+    assert "instructions" not in _schema_enviado(llama).get("required", [])
+
+
+def test_o_padrao_do_cliente_e_o_modo_medido_vazio_permitido(cfg):
+    llama = _LlamaFalso()
+    _extrair_com(llama, cfg)
+    schema = _schema_enviado(llama)
+    assert "instructions" in schema["required"] and "minLength" not in schema["properties"]["instructions"]
+
+
+def test_modo_nao_vazio_obriga_instructions_texto_com_ao_menos_um_caractere(cfg):
+    llama = _LlamaFalso()
+    _extrair_com(llama, cfg, modo_instructions="nao_vazio")
+    schema = _schema_enviado(llama)
+    assert "instructions" in schema["required"]
+    assert schema["properties"]["instructions"] == {"type": "string", "minLength": 1, "title": "Instructions"}
+
+
+def test_modo_vazio_permitido_obriga_a_presenca_mas_aceita_texto_vazio(cfg):
+    llama = _LlamaFalso()
+    _extrair_com(llama, cfg, modo_instructions="vazio_permitido")
+    schema = _schema_enviado(llama)
+    assert "instructions" in schema["required"]
+    assert schema["properties"]["instructions"] == {"type": "string", "title": "Instructions"}
+
+
+def test_modo_de_instructions_invalido_e_erro_na_construcao():
+    with pytest.raises(ValueError):
+        ClienteLocal(llama=_LlamaFalso(), modo_instructions="talvez")
+
+
+@pytest.mark.parametrize("escrito", ["", "   ", "\n"])
+def test_instructions_vazio_ou_so_espaco_volta_none(cfg, escrito):
+    """Vazio e a forma de o modelo dizer "a fonte nao tem preparo"; o resto do sistema ve None."""
+    conteudo = json.dumps({"receita_encontrada": True, "title": "x", "instructions": escrito})
+    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="vazio_permitido")
+    assert r.instructions is None
+
+
+def test_instructions_com_texto_e_preservado(cfg):
+    conteudo = json.dumps({"receita_encontrada": True, "instructions": "Misture e asse."})
+    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="nao_vazio")
+    assert r.instructions == "Misture e asse."
+
+
+def test_sem_receita_instructions_obrigatorio_nao_deixa_texto_de_enchimento(cfg):
+    """Obrigatorio na gramatica obriga a escrever ate quando nao ha receita: isso e descartado."""
+    conteudo = json.dumps({"receita_encontrada": False, "instructions": "Misture tudo."})
+    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="nao_vazio")
+    assert r.instructions is None
+
+
+def test_sem_o_modo_o_texto_do_modelo_nao_e_mexido(cfg):
+    """O modo e opt-in: o padrao nao normaliza nada (comportamento anterior)."""
+    conteudo = json.dumps({"receita_encontrada": True, "instructions": ""})
+    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions=None)
+    assert r.instructions == ""
+
+
+@pytest.mark.parametrize("escrito", ["null", "Null", " NULL ", '"null"'])
+def test_a_palavra_null_escrita_como_texto_e_o_jeito_do_modelo_dizer_sem_preparo(cfg, escrito):
+    """Medido: obrigado a escrever a string, o Qwen3-4B escreve literalmente "null" quando a fonte
+    nao tem preparo (10 de 10 nas duas variantes). Isso e ausencia, nao um modo de preparo."""
+    conteudo = json.dumps({"receita_encontrada": True, "instructions": escrito})
+    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="vazio_permitido")
+    assert r.instructions is None
+
+
+def test_preparo_que_apenas_contem_a_palavra_null_nao_e_apagado(cfg):
+    conteudo = json.dumps({"receita_encontrada": True, "instructions": "Misture ate ficar null de grumos."})
+    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="vazio_permitido")
+    assert r.instructions == "Misture ate ficar null de grumos."

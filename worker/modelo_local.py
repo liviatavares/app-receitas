@@ -14,6 +14,14 @@ from worker import extracao
 from worker.extracao import ReceitaExtraida
 
 
+# Este modelo omite campo opcional por atacado (instructions null em 25 de 25 receitas). Modos:
+#   None               : instructions opcional, como no schema do Pydantic (comportamento antigo);
+# O PADRAO e "vazio_permitido" (medido, ver task-4b-report.md, rodada de correcao 1).
+#   "nao_vazio"        : obrigatorio e com ao menos 1 caractere (nao ha como dizer "sem preparo");
+#   "vazio_permitido"  : obrigatorio, mas "" e aceito e volta None (preserva "a fonte nao disse").
+MODOS_INSTRUCTIONS = (None, "nao_vazio", "vazio_permitido")
+
+
 class ErroModeloLocal(RuntimeError):
     pass
 
@@ -54,12 +62,16 @@ class _Mensagens:
 class ClienteLocal:
     def __init__(self, *, llama=None, caminho: Path | None = None, temperatura: float = 0.0,
                  semente: int = 0, schema_estrito: bool = False,
-                 limites_de_lista: dict[str, int] | None = None, n_ctx: int = 8192, n_threads: int | None = None):
+                 limites_de_lista: dict[str, int] | None = None, modo_instructions: str | None = "vazio_permitido",
+                 n_ctx: int = 8192, n_threads: int | None = None):
         self._llama = llama
         self._caminho = caminho
         self._temperatura = temperatura
         self._semente = semente
         self._schema_estrito = schema_estrito
+        if modo_instructions not in MODOS_INSTRUCTIONS:
+            raise ValueError(f"modo_instructions invalido: {modo_instructions!r}; use um de {MODOS_INSTRUCTIONS}")
+        self._modo_instructions = modo_instructions
         self._limites_de_lista = limites_de_lista or {}
         self._n_ctx = n_ctx
         self._n_threads = n_threads or os.cpu_count() or 4
@@ -84,6 +96,12 @@ class ClienteLocal:
             ing = schema["$defs"]["IngredienteExtraido"]
             ing["required"] = sorted({*ing.get("required", []), "raw_text"})
             ing["properties"]["raw_text"] = {"type": "string", "title": "Raw Text"}
+        if self._modo_instructions:
+            schema["required"] = sorted({*schema.get("required", []), "instructions"})
+            propriedade = {"type": "string", "title": "Instructions"}
+            if self._modo_instructions == "nao_vazio":
+                propriedade["minLength"] = 1
+            schema["properties"]["instructions"] = propriedade
         # Teto de itens por lista (campo -> maximo): evita array que a gramatica nunca fecha.
         for campo, maximo in self._limites_de_lista.items():
             schema["properties"][campo]["maxItems"] = maximo
@@ -100,4 +118,12 @@ class ClienteLocal:
         escolha = saida["choices"][0]
         if escolha["finish_reason"] == "length":
             raise ErroModeloLocal("resposta cortada pelo limite de tokens: JSON incompleto")
-        return output_format.model_validate(json.loads(escolha["message"]["content"]))
+        receita = output_format.model_validate(json.loads(escolha["message"]["content"]))
+        if self._modo_instructions:
+            # Obrigatorio na gramatica nao e verdade na fonte: vazio e "sem preparo", e sem
+            # receita nao ha preparo (o texto de enchimento que a gramatica exigiu e descartado).
+            texto = (receita.instructions or "").strip()
+            # Medido: sem preparo na fonte, o Qwen3-4B escreve a string "null" (nao inventa metodo).
+            ausente = not texto or texto.strip('"\'').strip().casefold() == "null"
+            receita.instructions = None if (ausente or not receita.receita_encontrada) else texto
+        return receita

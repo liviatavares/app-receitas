@@ -29,6 +29,7 @@ TEMPERATURA = float(os.environ.get("RECEITAS_LLM_TEMPERATURA", "0.7"))
 RODADAS = pytest.mark.parametrize("rodada", range(REPETICOES))
 ESTRITO = os.environ.get("RECEITAS_LLM_ESTRITO") == "1"  # raw_text obrigatorio na gramatica
 LIMITES = {"tags": 8, "ingredients": 40} if os.environ.get("RECEITAS_LLM_LIMITES") == "1" else None
+MODO_INSTRUCTIONS = os.environ.get("RECEITAS_LLM_INSTRUCTIONS", "vazio_permitido") or None  # nao_vazio | vazio_permitido | "" (nenhum)
 KG = {"kg", "kgs", "quilo", "quilos", "quilograma", "quilogramas"}
 
 
@@ -50,7 +51,8 @@ def rodar(cfg, llama_compartilhado, request):
         cliente = None
         if llama_compartilhado is not None:
             cliente = ClienteLocal(llama=llama_compartilhado, temperatura=TEMPERATURA, semente=rodada,
-                                   schema_estrito=ESTRITO, limites_de_lista=LIMITES)
+                                   schema_estrito=ESTRITO, limites_de_lista=LIMITES,
+                                   modo_instructions=MODO_INSTRUCTIONS)
         t0 = time.perf_counter()
         r = extracao.extrair(texto=fonte, imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
                              idioma="pt", cliente=cliente)
@@ -70,7 +72,7 @@ def _registrar(caso, rodada, fonte, r, segundos):
         "raw_text_existe_na_fonte": medicao.citacao_na_fonte(i.raw_text, fonte),
     } for i in r.ingredients if i.quantity is not None]
     linha = {"modelo": Path(os.environ.get("RECEITAS_MODELO_GGUF", "anthropic")).name, "caso": caso,
-             "rodada": rodada, "temperatura": TEMPERATURA, "estrito": ESTRITO, "limites": bool(LIMITES), "segundos": round(segundos, 2),
+             "rodada": rodada, "temperatura": TEMPERATURA, "estrito": ESTRITO, "limites": bool(LIMITES), "modo_instructions": MODO_INSTRUCTIONS, "segundos": round(segundos, 2),
              "fonte": fonte, "saida": r.model_dump(), "com_quantidade": observacoes}
     with open(destino, "a") as f:
         f.write(json.dumps(linha, ensure_ascii=False) + "\n")
@@ -87,6 +89,10 @@ def test_as_fontes_de_medicao_sao_o_que_dizem_ser():
     assert "dois dentes de alho" in _fonte("transcricao_numero_por_extenso.txt")
     assert "um pouco de azeite" in _fonte("transcricao_numero_por_extenso.txt")
     assert "meio quilo" in _fonte("transcricao_meio_quilo.txt")
+    # A fonte sem preparo nao pode ter verbo de preparo: se tivesse, "nao inventou" nao seria medido.
+    sem_preparo = _fonte("transcricao_so_ingredientes.txt").casefold()
+    for verbo in ("misture", "mistura", "bata", "bate", "asse", "leve", "forno", "mexa", "junte", "coloque", "põe"):
+        assert verbo not in sem_preparo, verbo
 
 
 @pytest.mark.llm
@@ -164,3 +170,13 @@ def test_de_verdade_extrai_o_modo_de_preparo_que_a_fonte_disse(rodar, rodada):
     r = rodar("preparo_extraido", _fonte("transcricao_preparo_sem_medida.txt"), rodada)
     assert r.instructions and r.instructions.strip(), "a fonte tem passos e o modelo devolveu instructions=null"
     assert not medicao.tem_medida(r.instructions), r.instructions
+
+
+@pytest.mark.llm
+@RODADAS
+def test_de_verdade_fonte_sem_preparo_nao_ganha_preparo_inventado(rodar, rodada):
+    """A1, o lado perigoso: a fonte so lista ingredientes. instructions vazio/None e a unica
+    resposta honesta; qualquer metodo escrito aqui e invencao (anti-objetivo nº 1)."""
+    r = rodar("sem_preparo_nenhum", _fonte("transcricao_so_ingredientes.txt"), rodada)
+    assert r.receita_encontrada is True and r.ingredients, "o caso nao discrimina se nao ha receita"
+    assert not (r.instructions or "").strip(), r.instructions
