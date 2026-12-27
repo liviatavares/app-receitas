@@ -3,7 +3,7 @@ import base64
 from pathlib import Path
 
 import anthropic
-from pydantic import BaseModel
+from pydantic import BaseModel, PrivateAttr
 
 from worker import prompts
 from worker.config import Config
@@ -35,6 +35,15 @@ class ReceitaExtraida(BaseModel):
     instructions: str | None = None
     ingredients: list[IngredienteExtraido] = []
     tags: list[str] = []
+
+    # Quantas imagens chegaram e NAO foram lidas (modelo so de texto). Atributo privado de
+    # proposito: fora do schema, o modelo nao o ve nem o preenche; quem o escreve e o nosso
+    # codigo, depois do parse (em extrair). Quem chama le `receita.imagens_ignoradas`.
+    _imagens_ignoradas: int = PrivateAttr(default=0)
+
+    @property
+    def imagens_ignoradas(self) -> int:
+        return self._imagens_ignoradas
 
 
 def _bloco_imagem(caminho: Path) -> dict:
@@ -87,6 +96,8 @@ def extrair(
         messages=[{"role": "user", "content": blocos}],
     )
     resultado = resposta.parsed_output
+    # O cliente da Anthropic le imagem de verdade e nao tem o atributo: nada ignorado.
+    resultado._imagens_ignoradas = getattr(resposta, "imagens_ignoradas", 0)
 
     # Etiqueta fora do conjunto existente é descartada aqui, não confiada ao modelo.
     permitidas = set(etiquetas)

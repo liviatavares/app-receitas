@@ -188,3 +188,40 @@ def test_sem_limites_de_lista_o_schema_nao_tem_maxitems(cfg):
     llama = _LlamaFalso()
     _extrair(llama, cfg, texto="...")
     assert "maxItems" not in _schema_enviado(llama)["properties"]["tags"]
+
+
+# --- A2: o chamador de extrair() precisa saber que as imagens nao foram lidas ---
+
+def test_quem_chama_extrair_le_que_as_imagens_nao_foram_lidas(cfg, tmp_path):
+    """Sem alcancar o cliente: a informacao vem na propria receita devolvida."""
+    imgs = [_png(tmp_path, i) for i in range(3)]
+    r, _ = _extrair(_LlamaFalso(), cfg, imagens=imgs, legenda="200g de frango")
+    assert r.imagens_ignoradas == 3
+
+
+def test_so_imagens_tambem_informa_quantas_foram_ignoradas(cfg, tmp_path):
+    r, _ = _extrair(_LlamaFalso(), cfg, imagens=[_png(tmp_path, i) for i in range(2)])
+    assert r.receita_encontrada is False and r.imagens_ignoradas == 2
+
+
+def test_sem_imagens_a_receita_diz_zero_ignoradas(cfg):
+    r, _ = _extrair(_LlamaFalso(), cfg, texto="dois ovos")
+    assert r.imagens_ignoradas == 0
+
+
+def test_o_modelo_nao_pode_preencher_imagens_ignoradas(cfg):
+    """O campo e do nosso codigo: nao esta no schema do modelo e o que ele escrever e descartado."""
+    assert "imagens_ignoradas" not in ReceitaExtraida.model_json_schema()["properties"]
+    mentira = json.dumps({"receita_encontrada": True, "imagens_ignoradas": 99, "_imagens_ignoradas": 99})
+    r, _ = _extrair(_LlamaFalso(conteudo=mentira), cfg, texto="dois ovos")
+    assert r.imagens_ignoradas == 0
+
+
+def test_cliente_que_le_imagem_de_verdade_nao_tem_o_que_ignorar(cfg, tmp_path):
+    """Cliente sem o atributo (o da Anthropic) vale zero: nada foi ignorado."""
+    from types import SimpleNamespace
+    r = ReceitaExtraida(receita_encontrada=True)
+    cliente = SimpleNamespace(messages=SimpleNamespace(parse=lambda **kw: SimpleNamespace(parsed_output=r)))
+    out = extracao.extrair(texto=None, imagens=[_png(tmp_path, 1)], legenda="x", cfg=cfg,
+                           etiquetas=ETIQUETAS, cliente=cliente)
+    assert out.imagens_ignoradas == 0
