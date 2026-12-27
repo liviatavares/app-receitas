@@ -71,7 +71,7 @@ def _registrar(caso, rodada, fonte, r, segundos, como):
         return
     observacoes = [{
         "canonical_name": i.canonical_name, "raw_text": i.raw_text, "quantity": i.quantity, "unit": i.unit,
-        "quantidade_legivel_no_raw_text": medicao.quantidade_legivel(i.quantity, i.raw_text),
+        "quantidade_legivel_no_raw_text": None if i.quantity is None else medicao.quantidade_legivel(i.quantity, i.raw_text),
         "raw_text_existe_na_fonte": medicao.citacao_na_fonte(i.raw_text, fonte),
         "unidade_no_raw_text": medicao.unidade_no_raw_text(i.unit, i.raw_text),
         "nome_na_fonte": medicao.nome_na_fonte(i.canonical_name, fonte),
