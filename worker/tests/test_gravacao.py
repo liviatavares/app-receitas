@@ -1,8 +1,9 @@
 """Gravação: o que entra no banco, e principalmente o que NÃO entra numa receita curada.
 
-Os testes do grupo "contrato" usam `receita_curada` (nasce em URL) e conferem sempre as
-duas coisas que impedem passar por acidente: `gravar` devolveu o id da receita curada e
-a contagem de linhas em `recipes` não mudou.
+Todo teste que planta uma receita usa `receita_curada`, que nasce em `URL`: se `gravar` criasse
+uma segunda linha em vez de achar a curada, o teste cairia (mutar o
+padrão da fixture para outra url derruba 26 testes). Os testes do grupo "contrato" ainda conferem às claras que `gravar`
+devolveu o id da receita curada e que a contagem de `recipes` não mudou.
 """
 import pytest
 
@@ -222,9 +223,22 @@ def test_sem_receita_encontrada_nao_apaga_o_que_ela_ja_tinha(cli, receita_curada
 
 def test_sem_receita_encontrada_em_receita_nao_curada_tambem_nao_troca_o_titulo_por_url(cli, receita_curada):
     rid = receita_curada(titulo="Arroz de forno", instructions="Assa.")
-    gravacao.gravar(cli, url=URL, extraida=sem_receita(), transcricao="♪♪♪")
+    antes = contar_recipes(cli)
+    assert gravacao.gravar(cli, url=URL, extraida=sem_receita(), transcricao="♪♪♪") == rid
+    assert contar_recipes(cli) == antes
     linha = recipe(cli, rid)
     assert (linha["title"], linha["instructions"]) == ("Arroz de forno", "Assa.")
+
+
+def test_extracao_vazia_em_receita_nao_curada_nao_apaga_o_que_o_worker_pos_antes(cli, receita_curada):
+    """Vídeo só com trilha, ou modelo tímido: `receita_encontrada=False` não esvazia receita boa.
+    Receita NÃO curada: quem protege aqui é o `receita_encontrada`, não o `not curada`."""
+    rid = receita_curada(ingredientes=["frango", "arroz"], etiquetas=["almoço"])  # source='auto' (padrão)
+    antes = contar_recipes(cli)
+    assert gravacao.gravar(cli, url=URL, extraida=sem_receita(), transcricao="♪♪♪") == rid
+    assert contar_recipes(cli) == antes
+    assert nomes_dos_ingredientes(cli, rid) == ["arroz", "frango"]
+    assert etiquetas_de(cli, rid) == ["almoço"]
 
 
 # --- o portão, isolado ---
@@ -295,7 +309,10 @@ def test_carimbos_iguais_mantem_a_insercao_fechada_para_ingrediente_e_etiqueta(c
 
 def test_portao_fechado_nao_apaga_etiqueta_dela_mesmo_a_extracao_vindo_sem_etiquetas(cli, receita_curada):
     rid = receita_curada(etiquetas=["almoço"], manual_edit_at=AGORA)
-    gravacao.gravar(cli, url=URL, extraida=receita_com([("frango", None)], tags=[]), transcricao="t")
+    antes = contar_recipes(cli)
+    assert gravacao.gravar(cli, url=URL, extraida=receita_com([("frango", None)], tags=[]),
+                           transcricao="t") == rid
+    assert contar_recipes(cli) == antes
     assert etiquetas_de(cli, rid) == ["almoço"]
 
 
@@ -328,6 +345,29 @@ def test_nunca_sobrescreve_linha_marcada_manual(cli, receita_curada):
     assert devolvido == rid and contar_recipes(cli) == antes
     linha = ingrediente(cli, rid, "frango")
     assert linha["quantity"] is None and linha["raw_text"] is None and linha["source"] == "manual"
+
+
+def test_nunca_rebaixa_etiqueta_marcada_manual(cli, receita_curada):
+    """Par do teste de ingrediente: etiqueta é outra tabela e outro caminho de código.
+    Rebaixada para 'auto' agora, seria apagada na próxima reextração de receita não curada."""
+    rid = receita_curada(etiquetas=["janta"], manual_edit_at=ONTEM, transcript_pasted_at=AGORA)  # portão ABERTO
+    cli.table("recipe_tags").update({"source": "manual"}).eq("recipe_id", rid).execute()
+    antes = contar_recipes(cli)
+    assert gravacao.gravar(cli, url=URL, extraida=receita_com([("frango", None)], tags=["janta"]),
+                           transcricao=None) == rid
+    assert contar_recipes(cli) == antes
+    linhas = cli.table("recipe_tags").select("source").eq("recipe_id", rid).execute().data
+    assert [l["source"] for l in linhas] == ["manual"]
+
+
+def test_so_o_acerto_exato_conta_leite_de_vaca_nao_vira_leite_de_coco(cli):
+    """Medido: a RPC devolve 'leite de coco' com similaridade 0,474 para 'leite de vaca', dentro do
+    limiar de 0,4. Sem o `== 1`, o ingrediente errado entraria em silêncio e contaminaria recipe_distances."""
+    coco = cli.table("ingredients").insert({"canonical_name": "leite de coco"}).execute().data[0]["id"]
+    vaca = gravacao.resolver_ingrediente(cli, "leite de vaca")
+    assert vaca is not None and vaca != coco
+    achado = cli.table("ingredients").select("canonical_name").eq("id", vaca).single().execute().data
+    assert achado["canonical_name"] == "leite de vaca"
 
 
 # --- campos da receita em receita curada (D4) e status derivado (D3) ---

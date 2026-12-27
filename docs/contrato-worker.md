@@ -83,8 +83,14 @@ dos dois caminhos apaga ou sobrescreve o que é `manual`.
   correta, não receita quebrada.
   Nenhuma tela o escreve à mão, só `colarTranscricao` (volta a `pending`).
 - Em receita com `manual_edit_at`, `title`, `instructions`, `servings` e `caption` só são
-  preenchidos se nulos. `title` igual à `source_url` conta como vazio (é o marcador que o
-  worker mesmo grava ao criar a linha `failed`). `registrar_falha` só escreve `title` ao criar.
+  preenchidos se nulos (é a regra "só preenche campos nulos", com `status` como a única
+  exceção, declarada acima). `title` igual à `source_url` conta como vazio: é o marcador que o
+  worker grava ao criar a linha sem título, tanto em `registrar_falha` quanto em `gravar` quando
+  `receita_encontrada` é falso. `registrar_falha` só escreve `title` ao criar.
+- Em receita sem `manual_edit_at`, a extração nova sobrescreve `title`, `instructions`,
+  `servings` e `caption` por inteiro (só com valor não nulo: extração que não trouxe o campo não
+  o apaga). Sem curadoria não há intenção humana a proteger, e é o mesmo raciocínio da reextração
+  das linhas, no bullet seguinte.
 - Em receita sem `manual_edit_at`, a reextração apaga as linhas `source = 'auto'` de
   `recipe_ingredients` e `recipe_tags` antes de inserir: substitui o que o worker pôs, em vez de
   somar ao erro da extração anterior. Linha `manual` nunca é apagada, nem sem carimbo; em receita

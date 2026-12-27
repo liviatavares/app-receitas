@@ -81,7 +81,7 @@ def _campos_da_receita(existente: dict, novos: dict) -> dict:
     return _preencher_nulos(atual, novos)
 
 
-def _gravar_ingredientes(cli: Client, rid: str, extraida, *, pode_inserir_novos: bool, curada: bool) -> None:
+def _gravar_ingredientes(cli: Client, rid: str, extraida, *, pode_inserir_novos: bool) -> None:
     ja = {l["ingredient_id"]: l for l in
           cli.table("recipe_ingredients").select("*").eq("recipe_id", rid).execute().data}
     vistos = set()
@@ -95,7 +95,9 @@ def _gravar_ingredientes(cli: Client, rid: str, extraida, *, pode_inserir_novos:
             linha = ja[iid]
             if linha["source"] == "manual":
                 continue  # nunca sobrescreve o que é dela
-            mudar = _preencher_nulos(linha, novos) if curada else {k: v for k, v in novos.items() if v is not None}
+            # Sem curadoria o delete acima já levou as linhas `auto`, então aqui só sobra `manual` (já saiu
+            # pelo `continue`); logo só chega aqui em receita curada: só se preenche o que é nulo.
+            mudar = _preencher_nulos(linha, novos)
             if mudar:
                 cli.table("recipe_ingredients").update(mudar).eq("id", linha["id"]).execute()
         elif pode_inserir_novos:
@@ -171,7 +173,7 @@ def gravar(cli: Client, *, url: str, extraida, transcricao: str | None, legenda:
     if extraida.receita_encontrada:
         if not curada:
             _apagar_o_que_o_worker_pos(cli, rid)
-        _gravar_ingredientes(cli, rid, extraida, pode_inserir_novos=abrir, curada=curada)
+        _gravar_ingredientes(cli, rid, extraida, pode_inserir_novos=abrir)
         if abrir:
             _gravar_etiquetas(cli, rid, extraida)
     _recalcular_status(cli, rid)
