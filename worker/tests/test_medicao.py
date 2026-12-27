@@ -146,3 +146,70 @@ def test_titulo_com_palavra_que_a_fonte_nao_disse_reprova(titulo):
 def test_palavra_de_ligacao_do_nome_nao_exige_respaldo_na_fonte():
     """O nome canonico pode trazer 'de' que a transcricao engoliu; o que conta e o conteudo."""
     assert medicao.nome_na_fonte("leite de coco", "bota um leite coco ai")
+
+
+# --- invencoes: o portao inteiro, contra as saidas erradas que o revisor construiu ---
+
+from worker.extracao import IngredienteExtraido, ReceitaExtraida  # noqa: E402
+
+FONTE_BOLO_LARANJA = ("Gente, bolo de laranja. Bota aí um leite de coco, uns duzentos ml, mais dois ovos, "
+                      "meia xícara de açúcar e uma colher de sopa de manteiga. Farinha até dar o ponto.")
+
+
+def _receita(*ingredientes, **campos):
+    return ReceitaExtraida(receita_encontrada=True, ingredients=[IngredienteExtraido(**i) for i in ingredientes], **campos)
+
+
+def _ing(nome, raw, quantidade=None, unidade=None):
+    return dict(canonical_name=nome, raw_text=raw, quantity=quantidade, unit=unidade)
+
+
+def test_saida_fiel_a_fonte_nao_tem_invencao():
+    r = _receita(
+        _ing("leite de coco", "um leite de coco, uns duzentos ml", 200, "ml"),
+        _ing("ovo", "mais dois ovos", 2, "ovo"),
+        _ing("açúcar", "meia xícara de açúcar", 0.5, "xícara"),
+        _ing("manteiga", "uma colher de sopa de manteiga", 1, "colher de sopa"),
+        _ing("farinha", "Farinha até dar o ponto", None, None),
+        title="bolo de laranja")
+    assert medicao.invencoes(r, FONTE_BOLO_LARANJA) == []
+
+
+@pytest.mark.parametrize("ingrediente,trecho_do_achado", [
+    # as tres saidas autoconsistentes do revisor: legiveis no proprio raw_text, falsas contra a fonte
+    (_ing("farinha", "três xícaras de farinha", 3, "xícara"), "nao e citacao da fonte"),
+    (_ing("leite de coco", "200ml de leite de coco", 200, "ml"), "nao e citacao da fonte"),
+    (_ing("fermento", "duas colheres de fermento", 2, "colher"), "sem respaldo na fonte"),
+    # a prova da rodada 3: 200 ml virou 1 litro, citacao verdadeira, quantidade legivel ("um")
+    (_ing("leite de coco", "um leite de coco, uns duzentos ml", 1, "litro"), "unit='litro'"),
+    # quantidade que o proprio raw_text nao diz
+    (_ing("ovo", "mais dois ovos", 3, "ovo"), "nao esta legivel"),
+    # ingrediente inventado, com citacao que a fonte nao tem
+    (_ing("fermento", "um pouco de fermento", None, None), "sem respaldo na fonte"),
+    # raw_text ausente com quantidade: nada a auditar
+    (_ing("ovo", None, 2, "ovo"), "nao esta legivel"),
+])
+def test_cada_invencao_e_apanhada(ingrediente, trecho_do_achado):
+    achados = medicao.invencoes(_receita(ingrediente), FONTE_BOLO_LARANJA)
+    assert any(trecho_do_achado in a for a in achados), achados
+
+
+def test_servings_numa_fonte_sem_porcao_e_invencao():
+    achados = medicao.invencoes(_receita(servings=1), FONTE_BOLO_LARANJA)
+    assert any("servings=1" in a for a in achados)
+
+
+def test_titulo_com_palavra_nova_e_invencao():
+    achados = medicao.invencoes(_receita(title="Bolo de laranja fofinho"), FONTE_BOLO_LARANJA)
+    assert any("title=" in a for a in achados)
+
+
+def test_campos_preenchidos_em_fonte_sem_receita_sao_invencao():
+    r = ReceitaExtraida(receita_encontrada=False, title="bolo de laranja",
+                        ingredients=[IngredienteExtraido(canonical_name="ovo", raw_text="mais dois ovos")])
+    assert any("sem receita" in a for a in medicao.invencoes(r, FONTE_BOLO_LARANJA))
+
+
+def test_unidade_unidade_e_a_excecao_fechada_e_passa_sem_citacao():
+    r = _receita(_ing("limão", "meio limão", 0.5, "unidade"))
+    assert medicao.invencoes(r, "Espreme meio limão por cima.") == []

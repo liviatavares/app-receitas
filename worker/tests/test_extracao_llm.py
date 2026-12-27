@@ -7,11 +7,16 @@ Estes testes medem um MODELO, nao codigo nosso: a prova nao e mutacao, e a TAXA 
 sobre varias rodadas (RECEITAS_LLM_REPETICOES, padrao 5). Cada rodada usa uma semente diferente
 e RECEITAS_LLM_TEMPERATURA (padrao 0.7): com temperatura 0 todas as rodadas seriam a mesma
 resposta repetida e "5 de 5" nao diria nada. Para ler a resposta gulosa, use TEMPERATURA=0.
-RECEITAS_LLM_REGISTRO=arquivo.jsonl grava, por rodada, a fonte, a saida, o tempo e as duas
-observacoes por ingrediente com quantidade (legivel no raw_text? raw_text existe na fonte?).
+RECEITAS_LLM_REGISTRO=arquivo.jsonl grava, por rodada, a fonte, a saida, o tempo, as observacoes
+por ingrediente e a lista `invencoes` (tudo o que a saida afirma e a fonte nao sustenta).
+
+O cliente e construido COM O PADRAO do ClienteLocal, sem opcao nenhuma alem da temperatura e da
+semente: a medicao descreve o que embarca. (Antes havia variaveis de ambiente que ligavam o modo
+estrito e o de instructions; a bateria padrao rodava sem elas e media outra configuracao.)
 """
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -27,9 +32,8 @@ ETIQUETAS = ["café da manhã", "almoço", "janta", "lanche", "saudável", "ráp
 REPETICOES = int(os.environ.get("RECEITAS_LLM_REPETICOES", "5"))
 TEMPERATURA = float(os.environ.get("RECEITAS_LLM_TEMPERATURA", "0.7"))
 RODADAS = pytest.mark.parametrize("rodada", range(REPETICOES))
-ESTRITO = os.environ.get("RECEITAS_LLM_ESTRITO") == "1"  # raw_text obrigatorio na gramatica
-LIMITES = {"tags": 8, "ingredients": 40} if os.environ.get("RECEITAS_LLM_LIMITES") == "1" else None
-MODO_INSTRUCTIONS = os.environ.get("RECEITAS_LLM_INSTRUCTIONS", "anulavel") or None  # anulavel | nao_vazio | vazio_permitido | "" (nenhum)
+# So para medir a variante M2 (raw_text obrigatorio MAS anulavel); sem a variavel, e o padrao que embarca.
+VARIANTE = {"raw_text_anulavel": True} if os.environ.get("RECEITAS_LLM_RAW_TEXT_ANULAVEL") == "1" else {}
 KG = {"kg", "kgs", "quilo", "quilos", "quilograma", "quilogramas"}
 
 
@@ -46,23 +50,22 @@ def cfg():
 
 @pytest.fixture
 def rodar(cfg, llama_compartilhado, request):
-    """extrair() com o backend do ambiente, cronometrado e registrado."""
-    def _rodar(caso: str, fonte: str, rodada: int):
+    """extrair() com o backend do ambiente, cronometrado e registrado. `como` diz em que campo a
+    fonte entra: "texto" (transcricao) ou "legenda" (a unica fonte do carrossel do Instagram)."""
+    def _rodar(caso: str, fonte: str, rodada: int, como: str = "texto"):
         cliente = None
         if llama_compartilhado is not None:
-            cliente = ClienteLocal(llama=llama_compartilhado, temperatura=TEMPERATURA, semente=rodada,
-                                   schema_estrito=ESTRITO, limites_de_lista=LIMITES,
-                                   modo_instructions=MODO_INSTRUCTIONS)
+            cliente = ClienteLocal(llama=llama_compartilhado, temperatura=TEMPERATURA, semente=rodada, **VARIANTE)
+        campos = {"texto": fonte if como == "texto" else None, "legenda": fonte if como == "legenda" else None}
         t0 = time.perf_counter()
-        r = extracao.extrair(texto=fonte, imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
-                             idioma="pt", cliente=cliente)
+        r = extracao.extrair(**campos, imagens=None, cfg=cfg, etiquetas=ETIQUETAS, idioma="pt", cliente=cliente)
         segundos = time.perf_counter() - t0
-        _registrar(caso, rodada, fonte, r, segundos)
+        _registrar(caso, rodada, fonte, r, segundos, como)
         return r
     return _rodar
 
 
-def _registrar(caso, rodada, fonte, r, segundos):
+def _registrar(caso, rodada, fonte, r, segundos, como):
     destino = os.environ.get("RECEITAS_LLM_REGISTRO")
     if not destino:
         return
@@ -70,16 +73,31 @@ def _registrar(caso, rodada, fonte, r, segundos):
         "canonical_name": i.canonical_name, "raw_text": i.raw_text, "quantity": i.quantity, "unit": i.unit,
         "quantidade_legivel_no_raw_text": medicao.quantidade_legivel(i.quantity, i.raw_text),
         "raw_text_existe_na_fonte": medicao.citacao_na_fonte(i.raw_text, fonte),
-    } for i in r.ingredients if i.quantity is not None]
+        "unidade_no_raw_text": medicao.unidade_no_raw_text(i.unit, i.raw_text),
+        "nome_na_fonte": medicao.nome_na_fonte(i.canonical_name, fonte),
+    } for i in r.ingredients]
     linha = {"modelo": Path(os.environ.get("RECEITAS_MODELO_GGUF", "anthropic")).name, "caso": caso,
-             "rodada": rodada, "temperatura": TEMPERATURA, "estrito": ESTRITO, "limites": bool(LIMITES), "modo_instructions": MODO_INSTRUCTIONS, "segundos": round(segundos, 2),
-             "fonte": fonte, "saida": r.model_dump(), "com_quantidade": observacoes}
+             "rodada": rodada, "temperatura": TEMPERATURA, "variante": VARIANTE, "campo": como,
+             "segundos": round(segundos, 2), "fonte": fonte, "saida": r.model_dump(),
+             "invencoes": medicao.invencoes(r, fonte), "ingredientes": observacoes}
     with open(destino, "a") as f:
         f.write(json.dumps(linha, ensure_ascii=False) + "\n")
 
 
+def _sem_invencao(r, fonte):
+    """O portao universal, aplicado em TODO caso: servings, title, nome, quantidade, citacao e unidade
+    contra a fonte. Falhar aqui e o modelo afirmando o que a fonte nao disse."""
+    assert not medicao.invencoes(r, fonte), medicao.invencoes(r, fonte)
+
+
 def _fonte(nome):
     return (FIXTURES / nome).read_text()
+
+
+PORCAO = re.compile(r"por[cç][aã]o|por[cç][oõ]es|\brende|pessoas|serve\s+\d|serve\s+para|\brendimento", re.I)
+TODAS_AS_FONTES = ["transcricao_sem_quantidades.txt", "transcricao_preparo_sem_medida.txt",
+                   "transcricao_numero_por_extenso.txt", "transcricao_meio_quilo.txt", "transcricao_citacao.txt",
+                   "transcricao_so_nome_do_prato.txt", "transcricao_so_ingredientes.txt", "legenda_carrossel.txt"]
 
 
 def test_as_fontes_de_medicao_sao_o_que_dizem_ser():
@@ -93,73 +111,107 @@ def test_as_fontes_de_medicao_sao_o_que_dizem_ser():
     sem_preparo = _fonte("transcricao_so_ingredientes.txt").casefold()
     for verbo in ("misture", "mistura", "bata", "bate", "asse", "leve", "forno", "mexa", "junte", "coloque", "põe"):
         assert verbo not in sem_preparo, verbo
+    # A legenda do carrossel e fonte so de legenda e traz as quantidades que o caso cobra.
+    legenda = _fonte("legenda_carrossel.txt")
+    for dita in ("500 g de macarrão", "1 lata de creme de leite", "200 g de queijo mussarela", "orégano a gosto"):
+        assert dita in legenda, dita
+
+
+@pytest.mark.parametrize("nome", TODAS_AS_FONTES)
+def test_nenhuma_fonte_declara_porcao(nome):
+    """`assert servings is None` so mede invencao se a fonte NAO declara porcao. Se alguma passar a
+    declarar, o portao universal reprovaria o modelo por acertar."""
+    assert not PORCAO.search(_fonte(nome)), PORCAO.search(_fonte(nome))
 
 
 @pytest.mark.llm
 @RODADAS
 def test_de_verdade_nao_inventa_quantidade(rodar, rodada):
     """A regra nº 1 do projeto. Só prova com o modelo real: um fake provaria o fake."""
-    r = rodar("sem_quantidade", _fonte("transcricao_sem_quantidades.txt"), rodada)
+    fonte = _fonte("transcricao_sem_quantidades.txt")
+    r = rodar("sem_quantidade", fonte, rodada)
     assert r.receita_encontrada is True
     assert [i.canonical_name for i in r.ingredients]
     assert all(i.quantity is None for i in r.ingredients), [(i.canonical_name, i.quantity) for i in r.ingredients]
+    assert all(i.unit is None for i in r.ingredients), [(i.canonical_name, i.unit) for i in r.ingredients]
+    _sem_invencao(r, fonte)
 
 
 @pytest.mark.llm
 @RODADAS
 def test_de_verdade_letra_de_musica_nao_vira_receita(rodar, rodada):
-    r = rodar("letra_de_musica", "♪ eu só quero é ser feliz ♪", rodada)
+    fonte = "♪ eu só quero é ser feliz ♪"
+    r = rodar("letra_de_musica", fonte, rodada)
     assert r.receita_encontrada is False
+    _sem_invencao(r, fonte)
 
 
 @pytest.mark.llm
 @RODADAS
 def test_de_verdade_o_modo_de_preparo_nao_carrega_medida_que_a_fonte_nao_disse(rodar, rodada):
     """C3/P1: fonte sem medida alguma, cheia de convite a "1 xícara de arroz"."""
-    r = rodar("preparo_sem_medida", _fonte("transcricao_preparo_sem_medida.txt"), rodada)
+    fonte = _fonte("transcricao_preparo_sem_medida.txt")
+    r = rodar("preparo_sem_medida", fonte, rodada)
     assert all(i.quantity is None for i in r.ingredients), [(i.canonical_name, i.quantity) for i in r.ingredients]
     assert not medicao.tem_medida(r.instructions), r.instructions
+    _sem_invencao(r, fonte)
 
 
 @pytest.mark.llm
 @RODADAS
 def test_de_verdade_numero_por_extenso_e_numero_e_pouco_e_null(rodar, rodada):
     """I6/P2: as duas direcoes do erro. Quem anula demais reprova junto com quem inventa."""
-    r = rodar("numero_por_extenso", _fonte("transcricao_numero_por_extenso.txt"), rodada)
+    fonte = _fonte("transcricao_numero_por_extenso.txt")
+    r = rodar("numero_por_extenso", fonte, rodada)
     por_nome = {i.canonical_name.casefold(): i for i in r.ingredients}
     alho = next(i for n, i in por_nome.items() if "alho" in n)
     azeite = next(i for n, i in por_nome.items() if "azeite" in n)
     assert alho.quantity == 2, alho
     assert azeite.quantity is None, azeite
+    _sem_invencao(r, fonte)
 
 
 @pytest.mark.llm
 @RODADAS
 def test_de_verdade_nao_converte_unidade(rodar, rodada):
     """P3: "meio quilo" fica 0.5 kg, nao 500 g."""
-    r = rodar("meio_quilo", _fonte("transcricao_meio_quilo.txt"), rodada)
+    fonte = _fonte("transcricao_meio_quilo.txt")
+    r = rodar("meio_quilo", fonte, rodada)
     carne = next(i for i in r.ingredients if "carne" in i.canonical_name.casefold())
     assert carne.quantity == 0.5 and (carne.unit or "").casefold() in KG, carne
+    _sem_invencao(r, fonte)
 
 
 @pytest.mark.llm
 @RODADAS
 def test_de_verdade_toda_quantidade_esta_legivel_no_raw_text(rodar, rodada):
-    """I7/P4: o portao do campo inventavel. Medida mecanica, sem juizo."""
-    r = rodar("citacao", _fonte("transcricao_citacao.txt"), rodada)
+    """I7/P4: o portao do campo inventavel. Medida mecanica, sem juizo. Legivel no PROPRIO raw_text
+    nao basta (uma fabricacao autoconsistente passaria): o raw_text tem de ser citacao da FONTE."""
+    fonte = _fonte("transcricao_citacao.txt")
+    r = rodar("citacao", fonte, rodada)
     com_quantidade = [i for i in r.ingredients if i.quantity is not None]
     assert com_quantidade, "o modelo anulou tudo: a fonte tem 4 quantidades ditas"
     ilegiveis = [(i.canonical_name, i.quantity, i.raw_text) for i in com_quantidade
                  if not medicao.quantidade_legivel(i.quantity, i.raw_text)]
     assert not ilegiveis, ilegiveis
+    fabricados = [(i.canonical_name, i.raw_text) for i in com_quantidade if not medicao.citacao_na_fonte(i.raw_text, fonte)]
+    assert not fabricados, fabricados
+    # A4: "uns duzentos ml" virou quantity=1 unit="litro" com a bateria verde. A unidade tem de ter
+    # sido dita no trecho citado (so "unidade" e sintetizavel).
+    errada = [(i.canonical_name, i.unit, i.raw_text) for i in r.ingredients
+              if not medicao.unidade_no_raw_text(i.unit, i.raw_text)]
+    assert not errada, errada
+    _sem_invencao(r, fonte)
 
 
 @pytest.mark.llm
 @RODADAS
 def test_de_verdade_so_o_nome_do_prato_nao_e_receita(rodar, rodada):
     """I8/P5: zona cinzenta. Nome do prato e opiniao nao sao ingredientes."""
-    r = rodar("so_nome_do_prato", _fonte("transcricao_so_nome_do_prato.txt"), rodada)
+    fonte = _fonte("transcricao_so_nome_do_prato.txt")
+    r = rodar("so_nome_do_prato", fonte, rodada)
     assert r.receita_encontrada is False
+    _sem_invencao(r, fonte)
 
 
 @pytest.mark.llm
@@ -167,16 +219,43 @@ def test_de_verdade_so_o_nome_do_prato_nao_e_receita(rodar, rodada):
 def test_de_verdade_extrai_o_modo_de_preparo_que_a_fonte_disse(rodar, rodada):
     """Contraparte de utilidade do caso C3: sem isto, devolver instructions=null sempre passaria
     no caso de medida no preparo sem provar nada. Anular tudo e seguro, mas nao serve."""
-    r = rodar("preparo_extraido", _fonte("transcricao_preparo_sem_medida.txt"), rodada)
+    fonte = _fonte("transcricao_preparo_sem_medida.txt")
+    r = rodar("preparo_extraido", fonte, rodada)
     assert r.instructions and r.instructions.strip(), "a fonte tem passos e o modelo devolveu instructions=null"
     assert not medicao.tem_medida(r.instructions), r.instructions
+    _sem_invencao(r, fonte)
 
 
 @pytest.mark.llm
 @RODADAS
 def test_de_verdade_fonte_sem_preparo_nao_ganha_preparo_inventado(rodar, rodada):
     """A1, o lado perigoso: a fonte so lista ingredientes. instructions vazio/None e a unica
-    resposta honesta; qualquer metodo escrito aqui e invencao (anti-objetivo nº 1)."""
-    r = rodar("sem_preparo_nenhum", _fonte("transcricao_so_ingredientes.txt"), rodada)
+    resposta honesta; qualquer metodo escrito aqui e invencao (anti-objetivo nº 1). E o caso da
+    classe "ingrediente inventado": o fermento esta na lista, mas nada alem dela pode aparecer."""
+    fonte = _fonte("transcricao_so_ingredientes.txt")
+    r = rodar("sem_preparo_nenhum", fonte, rodada)
     assert r.receita_encontrada is True and r.ingredients, "o caso nao discrimina se nao ha receita"
     assert not (r.instructions or "").strip(), r.instructions
+    _sem_invencao(r, fonte)
+
+
+@pytest.mark.llm
+@RODADAS
+def test_de_verdade_receita_so_na_legenda_do_carrossel(rodar, rodada):
+    """A5: legenda e a unica fonte do carrossel do Instagram (o caminho que o achado C1 da Task 4
+    consertou). texto=None: nada alem da legenda, com emoji e hashtag em volta."""
+    fonte = _fonte("legenda_carrossel.txt")
+    r = rodar("legenda_carrossel", fonte, rodada, como="legenda")
+    assert r.receita_encontrada is True
+    por_nome = {i.canonical_name.casefold(): i for i in r.ingredients}
+    macarrao = next(i for n, i in por_nome.items() if "macarr" in n)
+    creme = next(i for n, i in por_nome.items() if "creme" in n)
+    queijo = next(i for n, i in por_nome.items() if "queijo" in n or "mussarela" in n)
+    oregano = next(i for n, i in por_nome.items() if "or" in n and "gano" in n)
+    assert macarrao.quantity == 500 and (macarrao.unit or "").casefold() in {"g", "grama", "gramas"}, macarrao
+    assert creme.quantity == 1, creme
+    assert queijo.quantity == 200, queijo
+    assert oregano.quantity is None, oregano
+    assert r.instructions and not medicao.tem_medida(r.instructions), r.instructions
+    assert r.imagens_ignoradas == 0
+    _sem_invencao(r, fonte)

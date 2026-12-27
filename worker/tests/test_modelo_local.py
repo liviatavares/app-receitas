@@ -390,3 +390,22 @@ def test_imagens_ignoradas_nao_entra_no_dump_e_sobrevive_a_copia(cfg, tmp_path):
     assert r.model_copy().imagens_ignoradas == 1
     # Quem reconstroi a receita a partir do dump perde o campo: e por isso que ele e lido explicitamente.
     assert ReceitaExtraida(**r.model_dump()).imagens_ignoradas == 0
+
+
+# --- M2: raw_text obrigatorio mas anulavel (o mesmo argumento do B1, no campo de auditoria) ---
+
+def test_raw_text_anulavel_continua_obrigatorio_mas_aceita_null(cfg):
+    llama = _LlamaFalso()
+    extracao.extrair(texto="dois ovos", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
+                     cliente=ClienteLocal(llama=llama, raw_text_anulavel=True))
+    ingrediente = _schema_enviado(llama)["$defs"]["IngredienteExtraido"]
+    assert "raw_text" in ingrediente["required"]
+    assert ingrediente["properties"]["raw_text"] == {
+        "anyOf": [{"type": "string"}, {"type": "null"}], "title": "Raw Text"}
+
+
+def test_raw_text_anulavel_desligado_e_string_pura(cfg):
+    llama = _LlamaFalso()
+    _extrair_com(llama, cfg)
+    assert _schema_enviado(llama)["$defs"]["IngredienteExtraido"]["properties"]["raw_text"] == {
+        "type": "string", "title": "Raw Text"}

@@ -150,3 +150,31 @@ def nome_na_fonte(nome: str, fonte: str) -> bool:
 def titulo_na_fonte(titulo: str | None, fonte: str) -> bool:
     """Titulo ausente passa; titulo presente so com palavras que a fonte disse."""
     return titulo is None or nome_na_fonte(titulo, fonte)
+
+
+def invencoes(receita, fonte: str) -> list[str]:
+    """Tudo o que a receita extraida afirma e a fonte nao sustenta. Lista vazia = nada inventado.
+
+    Vale para fontes que NAO declaram porcao (a bateria garante isso por teste) e pede que cada
+    quantidade esteja legivel no raw_text daquele ingrediente E que o raw_text seja citacao da
+    fonte: uma fabricacao autoconsistente ("200ml de leite de coco" para "uns duzentos ml") passa
+    na primeira condicao e reprova na segunda."""
+    achados = []
+    if receita.servings is not None:
+        achados.append(f"servings={receita.servings!r} (a fonte nao declara porcao)")
+    if not titulo_na_fonte(receita.title, fonte):
+        achados.append(f"title={receita.title!r} tem palavra que a fonte nao disse")
+    if not receita.receita_encontrada and (receita.ingredients or receita.title or receita.instructions):
+        achados.append("campos preenchidos em fonte sem receita")
+    for i in receita.ingredients:
+        nome = i.canonical_name
+        if not nome_na_fonte(nome, fonte):
+            achados.append(f"ingrediente sem respaldo na fonte: {nome!r}")
+        if i.quantity is not None:
+            if not quantidade_legivel(i.quantity, i.raw_text):
+                achados.append(f"{nome}: quantity={i.quantity} nao esta legivel em raw_text={i.raw_text!r}")
+            if not citacao_na_fonte(i.raw_text, fonte):
+                achados.append(f"{nome}: raw_text={i.raw_text!r} nao e citacao da fonte")
+        if not unidade_no_raw_text(i.unit, i.raw_text):
+            achados.append(f"{nome}: unit={i.unit!r} nao foi dita em raw_text={i.raw_text!r}")
+    return achados
