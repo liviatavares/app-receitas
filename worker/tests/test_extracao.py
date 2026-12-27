@@ -203,8 +203,37 @@ def test_texto_em_branco_e_sem_imagem_nao_chama_a_api(fake_cliente, cfg):
 
 
 def test_devolve_o_que_o_modelo_extraiu(fake_cliente, cfg):
+    # A fonte diz o que a extração afirma: é o caso em que o guarda da regra nº 1 não mexe em
+    # nada, e é assim que este teste mede repasse em vez de medir o guarda.
     ing = IngredienteExtraido(canonical_name="leite de coco", raw_text="200ml de leite de coco",
                               quantity=200, unit="ml")
     c = fake_cliente(ReceitaExtraida(receita_encontrada=True, title="Bolo", ingredients=[ing]))
-    r = extracao.extrair(texto="dois ovos", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS, cliente=c)
+    r = extracao.extrair(texto="Bota 200ml de leite de coco", imagens=None, legenda=None, cfg=cfg,
+                         etiquetas=ETIQUETAS, cliente=c)
     assert r.ingredients[0].raw_text == "200ml de leite de coco" and r.ingredients[0].quantity == 200
+    assert not r.quantidades_zeradas and not r.unidades_zeradas
+
+
+def test_extrair_aplica_o_guarda_da_regra_1_sobre_a_saida_do_modelo(fake_cliente, cfg):
+    """A invenção literal da rodada 3: a fonte diz "uns duzentos ml" e o modelo devolve 1."""
+    ing = IngredienteExtraido(canonical_name="leite de coco", quantity=1.0, unit="unidade",
+                              raw_text="um leite de coco, uns duzentos ml")
+    c = fake_cliente(ReceitaExtraida(receita_encontrada=True, title="Bolo", servings=1,
+                                     ingredients=[ing]))
+    r = extracao.extrair(texto="Bota aí um leite de coco, uns duzentos ml.", imagens=None,
+                         legenda=None, cfg=cfg, etiquetas=ETIQUETAS, cliente=c)
+    assert r.ingredients[0].quantity is None and r.ingredients[0].unit is None
+    assert r.servings is None and r.servings_zerado
+    assert r.quantidades_zeradas == ["leite de coco"]
+    # Degrada, nunca rejeita: a receita continua de pé, com nome, trecho e preparo.
+    assert r.receita_encontrada and r.ingredients[0].raw_text == "um leite de coco, uns duzentos ml"
+
+
+def test_o_guarda_le_a_legenda_tambem_como_fonte(fake_cliente, cfg):
+    """A receita pode vir só da legenda (carrossel): citação de lá é citação da fonte."""
+    ing = IngredienteExtraido(canonical_name="macarrão", raw_text="500 g de macarrão",
+                              quantity=500, unit="g")
+    c = fake_cliente(ReceitaExtraida(receita_encontrada=True, title="Bolo", ingredients=[ing]))
+    r = extracao.extrair(texto=None, imagens=None, legenda="• 500 g de macarrão", cfg=cfg,
+                         etiquetas=ETIQUETAS, cliente=c)
+    assert r.ingredients[0].quantity == 500 and not r.quantidades_zeradas

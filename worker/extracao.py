@@ -5,7 +5,7 @@ from pathlib import Path
 import anthropic
 from pydantic import BaseModel, PrivateAttr
 
-from worker import prompts
+from worker import evidencia, prompts
 from worker.config import Config
 
 MODELO = "claude-opus-5-5"
@@ -41,9 +41,28 @@ class ReceitaExtraida(BaseModel):
     # codigo, depois do parse (em extrair). Quem chama le `receita.imagens_ignoradas`.
     _imagens_ignoradas: int = PrivateAttr(default=0)
 
+    # O que o guarda da regra nº 1 zerou, pelo mesmo motivo e pelo mesmo mecanismo: nome
+    # canônico de cada ingrediente que perdeu a quantidade (quantas e quais) ou só a unidade,
+    # e se a porção caiu. Guarda que zera em silêncio é tão ruim quanto a invenção que previne.
+    _quantidades_zeradas: list[str] = PrivateAttr(default_factory=list)
+    _unidades_zeradas: list[str] = PrivateAttr(default_factory=list)
+    _servings_zerado: bool = PrivateAttr(default=False)
+
     @property
     def imagens_ignoradas(self) -> int:
         return self._imagens_ignoradas
+
+    @property
+    def quantidades_zeradas(self) -> list[str]:
+        return self._quantidades_zeradas
+
+    @property
+    def unidades_zeradas(self) -> list[str]:
+        return self._unidades_zeradas
+
+    @property
+    def servings_zerado(self) -> bool:
+        return self._servings_zerado
 
 
 def _bloco_imagem(caminho: Path) -> dict:
@@ -111,4 +130,9 @@ def extrair(
     # Etiqueta fora do conjunto existente é descartada aqui, não confiada ao modelo.
     permitidas = set(etiquetas)
     resultado.tags = [t for t in resultado.tags if t in permitidas]
+
+    # O guarda da regra nº 1, no mesmo passo de "limpar o que o modelo devolveu" e para todo
+    # cliente: quantidade, unidade e porção sem evidência na fonte viram null. Degrada, nunca
+    # rejeita. A fonte são as duas (transcrição e legenda); só imagem não dá o que comparar.
+    evidencia.aplicar(resultado, fonte="\n".join(p for p in (legenda, texto) if p))
     return resultado
