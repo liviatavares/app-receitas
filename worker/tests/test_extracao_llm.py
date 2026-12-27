@@ -194,6 +194,10 @@ def test_de_verdade_toda_quantidade_esta_legivel_no_raw_text(rodar, rodada):
     assert not ilegiveis, ilegiveis
     fabricados = [(i.canonical_name, i.raw_text) for i in com_quantidade if not medicao.citacao_na_fonte(i.raw_text, fonte)]
     assert not fabricados, fabricados
+    # O gabarito do caso: "um leite de coco, uns duzentos ml" e 200 ml ou null. O "um" e artigo, nao
+    # quantidade: quantity=1 e legivel no raw_text (passa pelo portao mecanico) e esta errada.
+    leite = next(i for i in r.ingredients if "leite" in i.canonical_name.casefold())
+    assert leite.quantity is None or (leite.quantity == 200 and (leite.unit or "").casefold() in {"ml", "mililitro", "mililitros"}), leite
     # A4: "uns duzentos ml" virou quantity=1 unit="litro" com a bateria verde. A unidade tem de ter
     # sido dita no trecho citado (so "unidade" e sintetizavel).
     errada = [(i.canonical_name, i.unit, i.raw_text) for i in r.ingredients
