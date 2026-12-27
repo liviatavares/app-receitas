@@ -59,7 +59,10 @@ def rodar(cfg, llama_compartilhado, request):
         r = extracao.extrair(**campos, imagens=None, cfg=cfg, etiquetas=ETIQUETAS, idioma="pt", cliente=cliente)
         segundos = time.perf_counter() - t0
         _registrar(caso, rodada, fonte, r, segundos, como, cliente)
-        return r
+        # A bateria mede o MODELO, nao o guarda da regra nº 1 que `extrair` aplica depois do
+        # parse. Devolver `r` deixaria toda asserção daqui verde pelo motivo errado: o guarda
+        # ja teria zerado a invencao antes de a medicao olhar. `saida_do_modelo` e a saida crua.
+        return r.saida_do_modelo
     return _rodar
 
 
@@ -75,17 +78,24 @@ def _registrar(caso, rodada, fonte, r, segundos, como, cliente):
     destino = os.environ.get("RECEITAS_LLM_REGISTRO")
     if not destino:
         return
+    bruta = r.saida_do_modelo  # o que o modelo disse; `r` ja passou pelo guarda
     observacoes = [{
         "canonical_name": i.canonical_name, "raw_text": i.raw_text, "quantity": i.quantity, "unit": i.unit,
         "quantidade_legivel_no_raw_text": None if i.quantity is None else medicao.quantidade_legivel(i.quantity, i.raw_text),
         "raw_text_existe_na_fonte": medicao.citacao_na_fonte(i.raw_text, fonte),
         "unidade_no_raw_text": medicao.unidade_no_raw_text(i.unit, i.raw_text),
         "nome_na_fonte": medicao.nome_na_fonte(i.canonical_name, fonte),
-    } for i in r.ingredients]
+    } for i in bruta.ingredients]
     linha = {"modelo": Path(os.environ.get("RECEITAS_MODELO_GGUF", "anthropic")).name, "caso": caso,
              "rodada": rodada, "temperatura": TEMPERATURA, "padroes_efetivos": _padroes(cliente), "campo": como,
-             "segundos": round(segundos, 2), "fonte": fonte, "saida": r.model_dump(),
-             "invencoes": medicao.invencoes(r, fonte), "ingredientes": observacoes}
+             "segundos": round(segundos, 2), "fonte": fonte, "saida": bruta.model_dump(),
+             "invencoes": medicao.invencoes(bruta, fonte), "ingredientes": observacoes,
+             # `saida` segue sendo a do modelo, como em toda rodada anterior. Estes dois campos
+             # novos dizem o que o guarda da Task 4c fez com ela no caminho de producao.
+             "depois_do_guarda": r.model_dump(),
+             "guarda": {"quantidades_zeradas": r.quantidades_zeradas,
+                        "unidades_zeradas": r.unidades_zeradas,
+                        "servings_zerado": r.servings_zerado}}
     with open(destino, "a") as f:
         f.write(json.dumps(linha, ensure_ascii=False) + "\n")
 

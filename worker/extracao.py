@@ -47,6 +47,10 @@ class ReceitaExtraida(BaseModel):
     _quantidades_zeradas: list[str] = PrivateAttr(default_factory=list)
     _unidades_zeradas: list[str] = PrivateAttr(default_factory=list)
     _servings_zerado: bool = PrivateAttr(default=False)
+    # O que o modelo tinha devolvido antes de o guarda degradar. Existe porque, sem isso,
+    # quem medir a saída de `extrair` passa a medir o guarda e não o modelo — a bateria `llm`
+    # é justamente isso. Vale também no log: "o modelo disse 1 litro" é o que explica o null.
+    _saida_do_modelo: "ReceitaExtraida | None" = PrivateAttr(default=None)
 
     @property
     def imagens_ignoradas(self) -> int:
@@ -63,6 +67,11 @@ class ReceitaExtraida(BaseModel):
     @property
     def servings_zerado(self) -> bool:
         return self._servings_zerado
+
+    @property
+    def saida_do_modelo(self) -> "ReceitaExtraida":
+        """A saída crua do modelo. É ela, não `self`, que mede o modelo."""
+        return self._saida_do_modelo or self
 
 
 def _bloco_imagem(caminho: Path) -> dict:

@@ -363,6 +363,23 @@ def test_o_registro_do_guarda_fica_fora_do_schema_do_modelo():
     assert "servings_zerado" not in r.model_dump()
 
 
+def test_a_saida_crua_do_modelo_fica_guardada_para_quem_mede():
+    """Sem isto, quem mede a saída de `extrair` passa a medir o guarda: a bateria `llm` da
+    Task 4b ficaria verde porque o guarda zerou a invenção antes de a medição olhar."""
+    r = _receita([LEITE_DE_COCO], servings=1)
+    evidencia.aplicar(r, fonte=FONTE_CITACAO)
+    bruta = r.saida_do_modelo
+    assert (bruta.ingredients[0].quantity, bruta.ingredients[0].unit) == (1.0, "unidade")
+    assert bruta.servings == 1
+    assert r.ingredients[0].quantity is None and r.servings is None
+    assert "saida_do_modelo" not in r.model_dump()
+
+
+def test_a_saida_crua_de_quem_nao_passou_pelo_guarda_e_ela_mesma():
+    r = _receita([MANTEIGA])
+    assert r.saida_do_modelo is r
+
+
 def test_sem_fonte_textual_a_checagem_b_e_pulada_e_as_outras_valem():
     """Carrossel sem legenda: não há texto da fonte contra o que comparar o raw_text. O
     raw_text é autocontido, então A, C e D continuam valendo."""

@@ -310,6 +310,9 @@ def aplicar(receita, *, fonte: str | None) -> None:
     contra o que comparar o raw_text: a checagem B é pulada e isso não é falha. A, C e D
     continuam valendo, porque o raw_text é autocontido.
     """
+    # Guardado ANTES de qualquer mudança: quem mede a saída de `extrair` tem de conseguir medir
+    # o modelo, não o guarda. Sem isto a bateria `llm` ficaria verde pelo motivo errado.
+    receita._saida_do_modelo = receita.model_copy(deep=True)
     tem_fonte = bool(_palavras(fonte))
     zeradas, unidades = [], []
     for ing in receita.ingredients:
