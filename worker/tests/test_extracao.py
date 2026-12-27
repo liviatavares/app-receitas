@@ -63,13 +63,13 @@ def _blocos(c):
 def test_so_aceita_etiquetas_que_existem(fake_cliente, cfg):
     c = fake_cliente(ReceitaExtraida(receita_encontrada=True, title="Omelete",
                                      ingredients=[], tags=["café da manhã", "inventada"]))
-    r = extracao.extrair(texto="...", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS, cliente=c)
+    r = extracao.extrair(texto="dois ovos", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS, cliente=c)
     assert r.tags == ["café da manhã"]
 
 
 def test_manda_a_lista_fechada_de_etiquetas_no_pedido(fake_cliente, cfg):
     c = fake_cliente(_vazia())
-    extracao.extrair(texto="...", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS, cliente=c)
+    extracao.extrair(texto="dois ovos", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS, cliente=c)
     texto = _blocos(c)[-1]["text"]
     assert all(e in texto for e in ETIQUETAS)
 
@@ -77,7 +77,7 @@ def test_manda_a_lista_fechada_de_etiquetas_no_pedido(fake_cliente, cfg):
 def test_conjunto_fechado_vazio_descarta_tudo(fake_cliente, cfg):
     """Caso de borda deliberado: etiquetas=[] explicito descarta toda etiqueta do modelo."""
     c = fake_cliente(ReceitaExtraida(receita_encontrada=True, tags=["almoço"]))
-    r = extracao.extrair(texto="...", imagens=None, legenda=None, cfg=cfg, etiquetas=[], cliente=c)
+    r = extracao.extrair(texto="dois ovos", imagens=None, legenda=None, cfg=cfg, etiquetas=[], cliente=c)
     assert r.tags == []
 
 
@@ -85,7 +85,7 @@ def test_etiquetas_e_obrigatoria(fake_cliente, cfg):
     """Sem default: quem chama sem passar o conjunto fechado leva TypeError, nao receitas sem etiqueta."""
     c = fake_cliente(_vazia())
     with pytest.raises(TypeError):
-        extracao.extrair(texto="...", imagens=None, legenda=None, cfg=cfg, cliente=c)
+        extracao.extrair(texto="dois ovos", imagens=None, legenda=None, cfg=cfg, cliente=c)
 
 
 def test_o_idioma_detectado_chega_ao_pedido(fake_cliente, cfg):
@@ -170,7 +170,7 @@ def test_carrossel_respeita_o_teto_de_imagens(fake_cliente, cfg, tmp_path):
 
 def test_usa_o_modelo_e_o_esforco_da_spec(fake_cliente, cfg):
     c = fake_cliente(_vazia())
-    extracao.extrair(texto="...", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS, cliente=c)
+    extracao.extrair(texto="dois ovos", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS, cliente=c)
     p = c.ultimo_pedido
     assert p["model"] == "claude-opus-5-5"
     assert p["output_config"] == {"effort": "medium"}
@@ -206,5 +206,5 @@ def test_devolve_o_que_o_modelo_extraiu(fake_cliente, cfg):
     ing = IngredienteExtraido(canonical_name="leite de coco", raw_text="200ml de leite de coco",
                               quantity=200, unit="ml")
     c = fake_cliente(ReceitaExtraida(receita_encontrada=True, title="Bolo", ingredients=[ing]))
-    r = extracao.extrair(texto="...", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS, cliente=c)
+    r = extracao.extrair(texto="dois ovos", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS, cliente=c)
     assert r.ingredients[0].raw_text == "200ml de leite de coco" and r.ingredients[0].quantity == 200

@@ -28,7 +28,8 @@ def _valores(texto_normalizado: str) -> list[tuple[str, float | None]]:
     for t in _NUMERO.findall(texto_normalizado):
         if "/" in t:
             a, b = (float(x) for x in re.split(r"\s*/\s*", t))
-            saida.append(("n", a / b if b else None))
+            # denominador zero nao e numero legivel: vira palavra comum, nao excecao
+            saida.append(("n", a / b) if b else ("x", None))
         elif t[0].isdigit():
             saida.append(("n", float(t.replace(",", "."))))
         elif t in _UNIDADES_E_DEZENAS:
@@ -99,7 +100,7 @@ _LIGACOES = {"de", "da", "do", "das", "dos", "e", "com", "a", "o", "as", "os", "
 # Mesma grandeza, grafias diferentes. So dentro do mesmo grupo: ml nunca vira l.
 _GRUPOS_DE_UNIDADE = [
     {"kg", "kgs", "quilo", "quilos", "quilograma", "quilogramas"},
-    {"g", "gs", "grama", "gramas"},
+    {"g", "gs", "gr", "grs", "grama", "gramas"},
     {"ml", "mililitro", "mililitros"},
     {"l", "litro", "litros"},
 ]
@@ -115,7 +116,8 @@ def _mesma_palavra(a: str, b: str) -> bool:
 
 
 def _palavras(texto: str) -> list[str]:
-    return re.findall(r"[a-z0-9]+", normalizar(texto))
+    # Letra e digito separados: "200ml" e "500g" sao numero + unidade, como com espaco.
+    return re.findall(r"[a-z]+|\d+", normalizar(texto))
 
 
 def _palavra_na_lista(palavra: str, lista: list[str]) -> bool:

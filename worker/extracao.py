@@ -13,8 +13,8 @@ MODELO = "claude-opus-5-5"
 _TIPOS_IMAGEM = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
                  ".webp": "image/webp", ".gif": "image/gif"}
 
-# Marcadores do pedido. O adaptador local os usa para saber o que o pedido traz de fonte
-# (a lista de etiquetas vai sempre, mas nao e texto para extrair) e para tirar o aviso de imagens.
+# Marcadores do pedido. So montam o texto enviado (e o adaptador local tira o aviso de imagens);
+# quem decide se ha fonte e extrair(), por conteudo, nao por estes marcadores.
 PREFIXO_LEGENDA = "Legenda da publicação:"
 PREFIXO_TRANSCRICAO = "Transcrição:"
 AVISO_IMAGENS = "As imagens acima são os slides do carrossel, em ordem."
@@ -83,20 +83,17 @@ def extrair(
 ) -> ReceitaExtraida:
     """`etiquetas` é o conjunto fechado que existe no banco; `idioma` o detectado pelo Whisper."""
     imagens = list(imagens or [])[: cfg.max_imagens]
-    if not (texto and texto.strip()) and not imagens and not (legenda and legenda.strip()):
-        # Só pula a chamada quando não há transcrição útil, imagem nem legenda: a legenda sozinha
-        # pode trazer a receita inteira (Reel só de música).
-        return ReceitaExtraida(receita_encontrada=False)
+    # Quem decide se ha de onde extrair e esta funcao, uma vez, pelo CONTEUDO (letra ou digito), para
+    # qualquer cliente. Sem texto util so ha o que extrair se o cliente le imagem e ha imagens; o que
+    # nao le (o local) nao pode ser chamado: fingir que leu os slides seria inventar.
+    le_imagens = getattr(cliente, "le_imagens", True)
+    if not (tem_conteudo(texto) or tem_conteudo(legenda)) and not (imagens and le_imagens):
+        vazia = ReceitaExtraida(receita_encontrada=False)
+        vazia._imagens_ignoradas = 0 if le_imagens else len(imagens)
+        return vazia
 
     blocos = [_bloco_imagem(i) for i in imagens]  # imagens antes do texto
     blocos.append({"type": "text", "text": _texto_do_pedido(texto, legenda, idioma, etiquetas, bool(imagens))})
-
-    # Quem decide se ha de onde extrair e esta funcao, uma vez, pelo conteudo. O cliente que nao
-    # le imagem (o local) nao pode ser chamado sem texto util: fingir que leu os slides seria inventar.
-    if not getattr(cliente, "le_imagens", True) and not (tem_conteudo(texto) or tem_conteudo(legenda)):
-        vazia = ReceitaExtraida(receita_encontrada=False)
-        vazia._imagens_ignoradas = len(imagens)
-        return vazia
 
     cliente = cliente or anthropic.Anthropic()
     resposta = cliente.messages.parse(

@@ -409,3 +409,18 @@ def test_raw_text_null_do_modelo_chega_como_none_e_nao_vira_texto(cfg):
         {"canonical_name": "ovo", "raw_text": None, "quantity": None}]})
     r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg)
     assert r.ingredients[0].raw_text is None
+
+
+# --- Q3: o portao de extrair decide por conteudo para QUALQUER cliente ---
+
+@pytest.mark.parametrize("campos", [{"legenda": "."}, {"texto": "🔥"}, {"legenda": "  ", "texto": "\u200b"}])
+def test_fonte_sem_conteudo_e_sem_imagens_nao_chama_cliente_nenhum(cfg, campos):
+    from types import SimpleNamespace
+    chamadas = []
+    cliente = SimpleNamespace(messages=SimpleNamespace(parse=lambda **kw: chamadas.append(kw)))  # estilo Anthropic
+    r = extracao.extrair(**{"texto": None, "legenda": None, **campos}, imagens=None, cfg=cfg,
+                         etiquetas=ETIQUETAS, cliente=cliente)
+    assert chamadas == [] and r.receita_encontrada is False and r.imagens_ignoradas == 0
+    llama = _LlamaFalso()
+    _extrair(llama, cfg, **campos)
+    assert llama.chamadas == []

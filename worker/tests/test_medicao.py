@@ -213,3 +213,47 @@ def test_campos_preenchidos_em_fonte_sem_receita_sao_invencao():
 def test_unidade_unidade_e_a_excecao_fechada_e_passa_sem_citacao():
     r = _receita(_ing("limão", "meio limão", 0.5, "unidade"))
     assert medicao.invencoes(r, "Espreme meio limão por cima.") == []
+
+
+# --- Q1: unidade colada ao numero e a grafia comum de legenda; "g" nunca casa dentro de outra palavra ---
+
+@pytest.mark.parametrize("unidade,raw_text", [
+    ("ml", "200ml de leite de coco"),
+    ("g", "500g de macarrão"),
+    ("kg", "1kg de carne"),
+    ("g", "250gr de queijo"),
+    ("l", "1l de leite"),
+    ("colher", "2colheres de açúcar"),
+    ("ml", "200 ML de leite"),
+])
+def test_unidade_colada_ao_numero_passa(unidade, raw_text):
+    assert medicao.unidade_no_raw_text(unidade, raw_text)
+
+
+@pytest.mark.parametrize("unidade,raw_text", [
+    ("g", "meio gengibre"),                 # "g" nao casa dentro de "gengibre"
+    ("g", "200 gengibre"),
+    ("l", "200 leite"),                      # nem "l" dentro de "leite"
+    ("l", "200ml de leite"),                 # ml nao e l
+    ("ml", "1l de leite"),
+    ("kg", "500g de carne"),
+    ("g", "1kg de carne"),
+    ("g", "250gengibre"),                    # colado a palavra maior continua sendo outra palavra
+    ("unidades", "200ml de leite"),
+    ("pedaço", "200ml de leite"),
+])
+def test_unidade_que_nao_e_a_dita_continua_reprovando_mesmo_colada(unidade, raw_text):
+    assert not medicao.unidade_no_raw_text(unidade, raw_text)
+
+
+def test_invencoes_aprova_a_extracao_correta_escrita_colada():
+    r = _receita(_ing("leite de coco", "200ml de leite de coco", 200, "ml"))
+    assert medicao.invencoes(r, "Bota 200ml de leite de coco na forma.") == []
+
+
+# --- Q2: denominador zero nao derruba o portao ---
+
+def test_denominador_zero_nao_e_numero_legivel_e_nao_levanta():
+    assert medicao.numeros_legiveis("1/0 e 2 ovos") == {2.0}
+    assert not medicao.quantidade_legivel(1, "1/0 ovo")
+    assert medicao.quantidade_legivel(2, "1/0 e 2 ovos")

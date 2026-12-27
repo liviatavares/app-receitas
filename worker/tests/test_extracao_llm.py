@@ -58,12 +58,20 @@ def rodar(cfg, llama_compartilhado, request):
         t0 = time.perf_counter()
         r = extracao.extrair(**campos, imagens=None, cfg=cfg, etiquetas=ETIQUETAS, idioma="pt", cliente=cliente)
         segundos = time.perf_counter() - t0
-        _registrar(caso, rodada, fonte, r, segundos, como)
+        _registrar(caso, rodada, fonte, r, segundos, como, cliente)
         return r
     return _rodar
 
 
-def _registrar(caso, rodada, fonte, r, segundos, como):
+def _padroes(cliente):
+    """O que o cliente usou DE VERDADE (nao o que a bateria supoe): a medicao descreve a configuracao que embarca."""
+    if cliente is None:
+        return None
+    return {"schema_estrito": cliente._schema_estrito, "modo_instructions": cliente._modo_instructions,
+            "limites_de_lista": cliente._limites_de_lista, "temperatura": cliente._temperatura, "semente": cliente._semente}
+
+
+def _registrar(caso, rodada, fonte, r, segundos, como, cliente):
     destino = os.environ.get("RECEITAS_LLM_REGISTRO")
     if not destino:
         return
@@ -75,7 +83,7 @@ def _registrar(caso, rodada, fonte, r, segundos, como):
         "nome_na_fonte": medicao.nome_na_fonte(i.canonical_name, fonte),
     } for i in r.ingredients]
     linha = {"modelo": Path(os.environ.get("RECEITAS_MODELO_GGUF", "anthropic")).name, "caso": caso,
-             "rodada": rodada, "temperatura": TEMPERATURA, "campo": como,
+             "rodada": rodada, "temperatura": TEMPERATURA, "padroes_efetivos": _padroes(cliente), "campo": como,
              "segundos": round(segundos, 2), "fonte": fonte, "saida": r.model_dump(),
              "invencoes": medicao.invencoes(r, fonte), "ingredientes": observacoes}
     with open(destino, "a") as f:
