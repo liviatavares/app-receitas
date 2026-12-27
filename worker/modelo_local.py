@@ -16,10 +16,14 @@ from worker.extracao import ReceitaExtraida
 
 # Este modelo omite campo opcional por atacado (instructions null em 25 de 25 receitas). Modos:
 #   None               : instructions opcional, como no schema do Pydantic (comportamento antigo);
-# O PADRAO e "vazio_permitido" (medido, ver task-4b-report.md, rodada de correcao 1).
+# O PADRAO e "anulavel" (medido, task-4b-report.md, rodada de correcao 2): com o tipo so string o
+# modelo escrevia o TEXTO "null" para dizer "sem preparo"; com string-ou-null ele emite null de
+# verdade. "nao_vazio" e "vazio_permitido" ficam so para reproduzir a tabela e NAO tratam esse
+# texto: nao os use em producao.
 #   "nao_vazio"        : obrigatorio e com ao menos 1 caractere (nao ha como dizer "sem preparo");
 #   "vazio_permitido"  : obrigatorio, mas "" e aceito e volta None (preserva "a fonte nao disse").
-MODOS_INSTRUCTIONS = (None, "nao_vazio", "vazio_permitido")
+#   "anulavel"         : obrigatorio, tipo string OU null (o modelo diz "ausente" com um null de verdade).
+MODOS_INSTRUCTIONS = (None, "nao_vazio", "vazio_permitido", "anulavel")
 
 
 class ErroModeloLocal(RuntimeError):
@@ -62,7 +66,7 @@ class _Mensagens:
 class ClienteLocal:
     def __init__(self, *, llama=None, caminho: Path | None = None, temperatura: float = 0.0,
                  semente: int = 0, schema_estrito: bool = False,
-                 limites_de_lista: dict[str, int] | None = None, modo_instructions: str | None = "vazio_permitido",
+                 limites_de_lista: dict[str, int] | None = None, modo_instructions: str | None = "anulavel",
                  n_ctx: int = 8192, n_threads: int | None = None):
         self._llama = llama
         self._caminho = caminho
@@ -99,6 +103,8 @@ class ClienteLocal:
         if self._modo_instructions:
             schema["required"] = sorted({*schema.get("required", []), "instructions"})
             propriedade = {"type": "string", "title": "Instructions"}
+            if self._modo_instructions == "anulavel":
+                propriedade = {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Instructions"}
             if self._modo_instructions == "nao_vazio":
                 propriedade["minLength"] = 1
             schema["properties"]["instructions"] = propriedade
@@ -123,7 +129,5 @@ class ClienteLocal:
             # Obrigatorio na gramatica nao e verdade na fonte: vazio e "sem preparo", e sem
             # receita nao ha preparo (o texto de enchimento que a gramatica exigiu e descartado).
             texto = (receita.instructions or "").strip()
-            # Medido: sem preparo na fonte, o Qwen3-4B escreve a string "null" (nao inventa metodo).
-            ausente = not texto or texto.strip('"\'').strip().casefold() == "null"
-            receita.instructions = None if (ausente or not receita.receita_encontrada) else texto
+            receita.instructions = texto if (texto and receita.receita_encontrada) else None
         return receita

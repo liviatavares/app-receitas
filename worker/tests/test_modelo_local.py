@@ -240,11 +240,12 @@ def test_modo_none_deixa_instructions_opcional_no_schema(cfg):
     assert "instructions" not in _schema_enviado(llama).get("required", [])
 
 
-def test_o_padrao_do_cliente_e_o_modo_medido_vazio_permitido(cfg):
+def test_o_padrao_do_cliente_e_o_modo_medido_anulavel(cfg):
     llama = _LlamaFalso()
     _extrair_com(llama, cfg)
     schema = _schema_enviado(llama)
-    assert "instructions" in schema["required"] and "minLength" not in schema["properties"]["instructions"]
+    assert "instructions" in schema["required"]
+    assert {"type": "null"} in schema["properties"]["instructions"]["anyOf"]
 
 
 def test_modo_nao_vazio_obriga_instructions_texto_com_ao_menos_um_caractere(cfg):
@@ -296,16 +297,38 @@ def test_sem_o_modo_o_texto_do_modelo_nao_e_mexido(cfg):
     assert r.instructions == ""
 
 
-@pytest.mark.parametrize("escrito", ["null", "Null", " NULL ", '"null"'])
-def test_a_palavra_null_escrita_como_texto_e_o_jeito_do_modelo_dizer_sem_preparo(cfg, escrito):
-    """Medido: obrigado a escrever a string, o Qwen3-4B escreve literalmente "null" quando a fonte
-    nao tem preparo (10 de 10 nas duas variantes). Isso e ausencia, nao um modo de preparo."""
-    conteudo = json.dumps({"receita_encontrada": True, "instructions": escrito})
-    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="vazio_permitido")
+# --- B1: campo obrigatorio com tipo anulavel (variante c), no lugar da palavra-sentinela ---
+
+def test_modo_anulavel_obriga_a_presenca_mas_o_tipo_aceita_null(cfg):
+    """O modelo escrevia a string "null" porque o tipo so deixava string. Aqui ele pode dizer ausencia."""
+    llama = _LlamaFalso()
+    _extrair_com(llama, cfg, modo_instructions="anulavel")
+    schema = _schema_enviado(llama)
+    assert "instructions" in schema["required"]
+    assert schema["properties"]["instructions"] == {
+        "anyOf": [{"type": "string"}, {"type": "null"}], "title": "Instructions"}
+
+
+def test_modo_anulavel_null_de_verdade_chega_como_none_sem_normalizar_texto(cfg):
+    conteudo = json.dumps({"receita_encontrada": True, "instructions": None})
+    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="anulavel")
     assert r.instructions is None
 
 
-def test_preparo_que_apenas_contem_a_palavra_null_nao_e_apagado(cfg):
-    conteudo = json.dumps({"receita_encontrada": True, "instructions": "Misture ate ficar null de grumos."})
-    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="vazio_permitido")
-    assert r.instructions == "Misture ate ficar null de grumos."
+def test_modo_anulavel_nao_apaga_texto_que_e_a_palavra_null(cfg):
+    """Sem sentinela: se o modelo escrever a string "null" ela NAO vira ausencia (o tipo ja permite null real)."""
+    conteudo = json.dumps({"receita_encontrada": True, "instructions": "null"})
+    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="anulavel")
+    assert r.instructions == "null"
+
+
+def test_modo_anulavel_preserva_texto_e_descarta_enchimento_sem_receita(cfg):
+    conteudo = json.dumps({"receita_encontrada": True, "instructions": "Misture e asse."})
+    assert _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="anulavel").instructions == "Misture e asse."
+    conteudo = json.dumps({"receita_encontrada": False, "instructions": "Misture tudo."})
+    assert _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="anulavel").instructions is None
+
+
+def test_modo_anulavel_texto_vazio_ainda_volta_none(cfg):
+    conteudo = json.dumps({"receita_encontrada": True, "instructions": "  "})
+    assert _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="anulavel").instructions is None

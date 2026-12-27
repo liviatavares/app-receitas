@@ -29,7 +29,7 @@ TEMPERATURA = float(os.environ.get("RECEITAS_LLM_TEMPERATURA", "0.7"))
 RODADAS = pytest.mark.parametrize("rodada", range(REPETICOES))
 ESTRITO = os.environ.get("RECEITAS_LLM_ESTRITO") == "1"  # raw_text obrigatorio na gramatica
 LIMITES = {"tags": 8, "ingredients": 40} if os.environ.get("RECEITAS_LLM_LIMITES") == "1" else None
-MODO_INSTRUCTIONS = os.environ.get("RECEITAS_LLM_INSTRUCTIONS", "vazio_permitido") or None  # nao_vazio | vazio_permitido | "" (nenhum)
+MODO_INSTRUCTIONS = os.environ.get("RECEITAS_LLM_INSTRUCTIONS", "anulavel") or None  # anulavel | nao_vazio | vazio_permitido | "" (nenhum)
 KG = {"kg", "kgs", "quilo", "quilos", "quilograma", "quilogramas"}
 
 
