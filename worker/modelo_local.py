@@ -59,7 +59,7 @@ class ClienteLocal:
     le_imagens = False
 
     def __init__(self, *, llama=None, caminho: Path | None = None, temperatura: float = 0.0,
-                 semente: int = 0, schema_estrito: bool = True, raw_text_anulavel: bool = False,
+                 semente: int = 0, schema_estrito: bool = True,
                  limites_de_lista: dict[str, int] | None = None, modo_instructions: str | None = "anulavel",
                  n_ctx: int = 8192, n_threads: int | None = None):
         self._llama = llama
@@ -67,7 +67,6 @@ class ClienteLocal:
         self._temperatura = temperatura
         self._semente = semente
         self._schema_estrito = schema_estrito
-        self._raw_text_anulavel = raw_text_anulavel
         if modo_instructions not in MODOS_INSTRUCTIONS:
             raise ValueError(f"modo_instructions invalido: {modo_instructions!r}; use um de {MODOS_INSTRUCTIONS}")
         self._modo_instructions = modo_instructions
@@ -94,9 +93,10 @@ class ClienteLocal:
             # aqui ele vira obrigatorio, so para o modelo. "Sem trecho a citar, nao ha ingrediente."
             ing = schema["$defs"]["IngredienteExtraido"]
             ing["required"] = sorted({*ing.get("required", []), "raw_text"})
-            ing["properties"]["raw_text"] = {"type": "string", "title": "Raw Text"}
-            if self._raw_text_anulavel:
-                ing["properties"]["raw_text"] = {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Raw Text"}
+            # Obrigatorio mas anulavel (o mesmo argumento de instructions): string pura obrigaria o
+            # modelo a escrever ALGUMA coisa no campo de auditoria quando nao tem citacao a dar.
+            # Medido (task-4b-report.md, rodada 3, M2): 0 null em 65 ingredientes, igual a string pura.
+            ing["properties"]["raw_text"] = {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Raw Text"}
         if self._modo_instructions:
             schema["required"] = sorted({*schema.get("required", []), "instructions"})
             schema["properties"]["instructions"] = {

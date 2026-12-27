@@ -152,14 +152,15 @@ def _schema_enviado(llama):
     return llama.chamadas[0]["response_format"]["schema"]
 
 
-def test_schema_estrito_obriga_raw_text_texto_em_todo_ingrediente(cfg):
+def test_schema_estrito_obriga_a_presenca_de_raw_text_em_todo_ingrediente(cfg):
     """Sem isto a gramatica deixa o modelo omitir o campo de auditoria (null) em todo ingrediente."""
     llama = _LlamaFalso()
     extracao.extrair(texto="dois ovos", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
                      cliente=ClienteLocal(llama=llama, schema_estrito=True))
     ingrediente = _schema_enviado(llama)["$defs"]["IngredienteExtraido"]
     assert "raw_text" in ingrediente["required"]
-    assert ingrediente["properties"]["raw_text"] == {"type": "string", "title": "Raw Text"}
+    assert ingrediente["properties"]["raw_text"] == {
+        "anyOf": [{"type": "string"}, {"type": "null"}], "title": "Raw Text"}
 
 
 def test_schema_estrito_nao_muda_o_schema_original(cfg):
@@ -394,18 +395,17 @@ def test_imagens_ignoradas_nao_entra_no_dump_e_sobrevive_a_copia(cfg, tmp_path):
 
 # --- M2: raw_text obrigatorio mas anulavel (o mesmo argumento do B1, no campo de auditoria) ---
 
-def test_raw_text_anulavel_continua_obrigatorio_mas_aceita_null(cfg):
+def test_raw_text_e_obrigatorio_mas_aceita_null_para_o_modelo_poder_dizer_que_nao_tem_citacao(cfg):
     llama = _LlamaFalso()
-    extracao.extrair(texto="dois ovos", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
-                     cliente=ClienteLocal(llama=llama, raw_text_anulavel=True))
+    _extrair_com(llama, cfg)
     ingrediente = _schema_enviado(llama)["$defs"]["IngredienteExtraido"]
     assert "raw_text" in ingrediente["required"]
     assert ingrediente["properties"]["raw_text"] == {
         "anyOf": [{"type": "string"}, {"type": "null"}], "title": "Raw Text"}
 
 
-def test_raw_text_anulavel_desligado_e_string_pura(cfg):
-    llama = _LlamaFalso()
-    _extrair_com(llama, cfg)
-    assert _schema_enviado(llama)["$defs"]["IngredienteExtraido"]["properties"]["raw_text"] == {
-        "type": "string", "title": "Raw Text"}
+def test_raw_text_null_do_modelo_chega_como_none_e_nao_vira_texto(cfg):
+    conteudo = json.dumps({"receita_encontrada": True, "ingredients": [
+        {"canonical_name": "ovo", "raw_text": None, "quantity": None}]})
+    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg)
+    assert r.ingredients[0].raw_text is None

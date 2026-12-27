@@ -32,8 +32,6 @@ ETIQUETAS = ["café da manhã", "almoço", "janta", "lanche", "saudável", "ráp
 REPETICOES = int(os.environ.get("RECEITAS_LLM_REPETICOES", "5"))
 TEMPERATURA = float(os.environ.get("RECEITAS_LLM_TEMPERATURA", "0.7"))
 RODADAS = pytest.mark.parametrize("rodada", range(REPETICOES))
-# So para medir a variante M2 (raw_text obrigatorio MAS anulavel); sem a variavel, e o padrao que embarca.
-VARIANTE = {"raw_text_anulavel": True} if os.environ.get("RECEITAS_LLM_RAW_TEXT_ANULAVEL") == "1" else {}
 KG = {"kg", "kgs", "quilo", "quilos", "quilograma", "quilogramas"}
 
 
@@ -55,7 +53,7 @@ def rodar(cfg, llama_compartilhado, request):
     def _rodar(caso: str, fonte: str, rodada: int, como: str = "texto"):
         cliente = None
         if llama_compartilhado is not None:
-            cliente = ClienteLocal(llama=llama_compartilhado, temperatura=TEMPERATURA, semente=rodada, **VARIANTE)
+            cliente = ClienteLocal(llama=llama_compartilhado, temperatura=TEMPERATURA, semente=rodada)
         campos = {"texto": fonte if como == "texto" else None, "legenda": fonte if como == "legenda" else None}
         t0 = time.perf_counter()
         r = extracao.extrair(**campos, imagens=None, cfg=cfg, etiquetas=ETIQUETAS, idioma="pt", cliente=cliente)
@@ -77,7 +75,7 @@ def _registrar(caso, rodada, fonte, r, segundos, como):
         "nome_na_fonte": medicao.nome_na_fonte(i.canonical_name, fonte),
     } for i in r.ingredients]
     linha = {"modelo": Path(os.environ.get("RECEITAS_MODELO_GGUF", "anthropic")).name, "caso": caso,
-             "rodada": rodada, "temperatura": TEMPERATURA, "variante": VARIANTE, "campo": como,
+             "rodada": rodada, "temperatura": TEMPERATURA, "campo": como,
              "segundos": round(segundos, 2), "fonte": fonte, "saida": r.model_dump(),
              "invencoes": medicao.invencoes(r, fonte), "ingredientes": observacoes}
     with open(destino, "a") as f:
