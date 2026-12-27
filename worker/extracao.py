@@ -52,6 +52,11 @@ def _bloco_imagem(caminho: Path) -> dict:
     return {"type": "image", "source": {"type": "base64", "media_type": tipo, "data": dados}}
 
 
+def tem_conteudo(texto: str | None) -> bool:
+    """Ha letra ou digito? Espaco, pontuacao, emoji e caractere invisivel nao sao fonte."""
+    return bool(texto) and any(c.isalnum() for c in texto)
+
+
 def _texto_do_pedido(texto, legenda, idioma, etiquetas, tem_imagens) -> str:
     partes = []
     if idioma:
@@ -85,6 +90,13 @@ def extrair(
 
     blocos = [_bloco_imagem(i) for i in imagens]  # imagens antes do texto
     blocos.append({"type": "text", "text": _texto_do_pedido(texto, legenda, idioma, etiquetas, bool(imagens))})
+
+    # Quem decide se ha de onde extrair e esta funcao, uma vez, pelo conteudo. O cliente que nao
+    # le imagem (o local) nao pode ser chamado sem texto util: fingir que leu os slides seria inventar.
+    if not getattr(cliente, "le_imagens", True) and not (tem_conteudo(texto) or tem_conteudo(legenda)):
+        vazia = ReceitaExtraida(receita_encontrada=False)
+        vazia._imagens_ignoradas = len(imagens)
+        return vazia
 
     cliente = cliente or anthropic.Anthropic()
     resposta = cliente.messages.parse(

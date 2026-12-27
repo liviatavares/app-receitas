@@ -14,16 +14,14 @@ from worker import extracao
 from worker.extracao import ReceitaExtraida
 
 
-# Este modelo omite campo opcional por atacado (instructions null em 25 de 25 receitas). Modos:
-#   None               : instructions opcional, como no schema do Pydantic (comportamento antigo);
-# O PADRAO e "anulavel" (medido, task-4b-report.md, rodada de correcao 2): com o tipo so string o
-# modelo escrevia o TEXTO "null" para dizer "sem preparo"; com string-ou-null ele emite null de
-# verdade. "nao_vazio" e "vazio_permitido" ficam so para reproduzir a tabela e NAO tratam esse
-# texto: nao os use em producao.
-#   "nao_vazio"        : obrigatorio e com ao menos 1 caractere (nao ha como dizer "sem preparo");
-#   "vazio_permitido"  : obrigatorio, mas "" e aceito e volta None (preserva "a fonte nao disse").
-#   "anulavel"         : obrigatorio, tipo string OU null (o modelo diz "ausente" com um null de verdade).
-MODOS_INSTRUCTIONS = (None, "nao_vazio", "vazio_permitido", "anulavel")
+# instructions, modos:
+#   None       : opcional, como no schema do Pydantic (o schema fiel; so os testes o usam);
+#   "anulavel" : obrigatorio, tipo string OU null. E o padrao: este modelo omite campo opcional por
+#                atacado (instructions null em 25 de 25 receitas), e com o tipo so-string escrevia o
+#                TEXTO "null" para dizer "sem preparo"; com string-ou-null emite null de verdade
+#                (task-4b-report.md, rodada 2). As variantes so-string ("nao_vazio" e
+#                "vazio_permitido") foram removidas: vivem no commit bf14fb1.
+MODOS_INSTRUCTIONS = (None, "anulavel")
 
 
 class ErroModeloLocal(RuntimeError):
@@ -38,10 +36,6 @@ class RespostaLocal:
     imagens_ignoradas: int = 0
 
 
-def _tem_fonte(texto_do_pedido: str) -> bool:
-    return extracao.PREFIXO_LEGENDA in texto_do_pedido or extracao.PREFIXO_TRANSCRICAO in texto_do_pedido
-
-
 class _Mensagens:
     def __init__(self, cliente: "ClienteLocal"):
         self._cliente = cliente
@@ -54,18 +48,18 @@ class _Mensagens:
         pedido = "\n\n".join(b["text"] for b in blocos if b["type"] == "text")
         pedido = pedido.replace(extracao.AVISO_IMAGENS, "").strip()  # nao diga ao modelo que ha imagens
 
-        if not _tem_fonte(pedido):
-            # So havia imagens: nao ha de onde extrair, e fingir que leu seria inventar.
-            resposta = RespostaLocal(output_format(receita_encontrada=False), imagens)
-        else:
-            resposta = RespostaLocal(self._cliente._pedir(system, pedido, output_format, max_tokens), imagens)
+        # Se ha fonte de texto quem decide e extrair() (le_imagens=False): aqui ela ja foi confirmada.
+        resposta = RespostaLocal(self._cliente._pedir(system, pedido, output_format, max_tokens), imagens)
         self._cliente.ultima_resposta = resposta
         return resposta
 
 
 class ClienteLocal:
+    # Modelo so de texto: extrair() nao o chama sem texto util e registra as imagens como ignoradas.
+    le_imagens = False
+
     def __init__(self, *, llama=None, caminho: Path | None = None, temperatura: float = 0.0,
-                 semente: int = 0, schema_estrito: bool = False,
+                 semente: int = 0, schema_estrito: bool = True,
                  limites_de_lista: dict[str, int] | None = None, modo_instructions: str | None = "anulavel",
                  n_ctx: int = 8192, n_threads: int | None = None):
         self._llama = llama
@@ -102,12 +96,8 @@ class ClienteLocal:
             ing["properties"]["raw_text"] = {"type": "string", "title": "Raw Text"}
         if self._modo_instructions:
             schema["required"] = sorted({*schema.get("required", []), "instructions"})
-            propriedade = {"type": "string", "title": "Instructions"}
-            if self._modo_instructions == "anulavel":
-                propriedade = {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Instructions"}
-            if self._modo_instructions == "nao_vazio":
-                propriedade["minLength"] = 1
-            schema["properties"]["instructions"] = propriedade
+            schema["properties"]["instructions"] = {
+                "anyOf": [{"type": "string"}, {"type": "null"}], "title": "Instructions"}
         # Teto de itens por lista (campo -> maximo): evita array que a gramatica nunca fecha.
         for campo, maximo in self._limites_de_lista.items():
             schema["properties"][campo]["maxItems"] = maximo

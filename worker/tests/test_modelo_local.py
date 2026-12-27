@@ -64,7 +64,7 @@ def test_o_sistema_e_o_pedido_chegam_ao_modelo_como_texto_puro(cfg):
 
 def test_a_decodificacao_e_restrita_ao_schema_da_receita(cfg):
     llama = _LlamaFalso()
-    _extrair_com(llama, cfg, modo_instructions=None)
+    _extrair_com(llama, cfg, modo_instructions=None, schema_estrito=False)
     formato = llama.chamadas[0]["response_format"]
     assert formato["type"] == "json_object"
     assert formato["schema"] == ReceitaExtraida.model_json_schema()
@@ -73,7 +73,7 @@ def test_a_decodificacao_e_restrita_ao_schema_da_receita(cfg):
 def test_model_e_output_config_sao_aceitos_e_ignorados(cfg):
     """O modelo e o esforco da chamada Anthropic nao significam nada localmente."""
     llama = _LlamaFalso()
-    _extrair(llama, cfg, texto="...")
+    _extrair(llama, cfg, texto="dois ovos")
     assert "model" not in llama.chamadas[0]
     assert "output_config" not in llama.chamadas[0] and "effort" not in llama.chamadas[0]
 
@@ -89,7 +89,7 @@ def test_temperatura_e_semente_vao_ao_modelo(cfg):
 def test_resposta_cortada_pelo_limite_de_tokens_e_erro_nao_receita_pela_metade(cfg):
     llama = _LlamaFalso(conteudo='{"receita_encontrada": tr', finish_reason="length")
     with pytest.raises(ErroModeloLocal):
-        _extrair(llama, cfg, texto="...")
+        _extrair(llama, cfg, texto="dois ovos")
 
 
 def test_sem_imagens_nada_foi_ignorado(cfg):
@@ -100,10 +100,10 @@ def test_sem_imagens_nada_foi_ignorado(cfg):
 def test_imagem_so_com_imagens_nao_ha_de_onde_extrair_e_nem_chama_o_modelo(cfg, tmp_path):
     llama = _LlamaFalso()
     imgs = [_png(tmp_path, i) for i in range(3)]
-    r, cliente = _extrair(llama, cfg, imagens=imgs)
+    r, _ = _extrair(llama, cfg, imagens=imgs)
     assert r.receita_encontrada is False and r.ingredients == []
     assert llama.chamadas == []
-    assert cliente.ultima_resposta.imagens_ignoradas == 3
+    assert r.imagens_ignoradas == 3
 
 
 @pytest.mark.parametrize("fonte", [{"legenda": "200g de frango"}, {"texto": "200g de frango"}])
@@ -155,7 +155,7 @@ def _schema_enviado(llama):
 def test_schema_estrito_obriga_raw_text_texto_em_todo_ingrediente(cfg):
     """Sem isto a gramatica deixa o modelo omitir o campo de auditoria (null) em todo ingrediente."""
     llama = _LlamaFalso()
-    extracao.extrair(texto="...", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
+    extracao.extrair(texto="dois ovos", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
                      cliente=ClienteLocal(llama=llama, schema_estrito=True))
     ingrediente = _schema_enviado(llama)["$defs"]["IngredienteExtraido"]
     assert "raw_text" in ingrediente["required"]
@@ -171,14 +171,14 @@ def test_schema_estrito_nao_muda_o_schema_original(cfg):
 
 def test_sem_modo_de_instructions_o_schema_e_o_do_pydantic(cfg):
     llama = _LlamaFalso()
-    _extrair_com(llama, cfg, modo_instructions=None)
+    _extrair_com(llama, cfg, modo_instructions=None, schema_estrito=False)
     assert "raw_text" not in _schema_enviado(llama)["$defs"]["IngredienteExtraido"]["required"]
 
 
 def test_limites_de_lista_viram_maxitems_no_schema_do_modelo(cfg):
     """Sem teto, um array na gramatica pode nao terminar nunca (o Gemma 3 repetiu tags ate o limite de tokens)."""
     llama = _LlamaFalso()
-    extracao.extrair(texto="...", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
+    extracao.extrair(texto="dois ovos", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
                      cliente=ClienteLocal(llama=llama, limites_de_lista={"tags": 8, "ingredients": 40}))
     props = _schema_enviado(llama)["properties"]
     assert props["tags"]["maxItems"] == 8 and props["ingredients"]["maxItems"] == 40
@@ -186,7 +186,7 @@ def test_limites_de_lista_viram_maxitems_no_schema_do_modelo(cfg):
 
 def test_sem_limites_de_lista_o_schema_nao_tem_maxitems(cfg):
     llama = _LlamaFalso()
-    _extrair(llama, cfg, texto="...")
+    _extrair(llama, cfg, texto="dois ovos")
     assert "maxItems" not in _schema_enviado(llama)["properties"]["tags"]
 
 
@@ -230,7 +230,7 @@ def test_cliente_que_le_imagem_de_verdade_nao_tem_o_que_ignorar(cfg, tmp_path):
 # --- A1: este modelo omite campo opcional por atacado (instructions null em 25 de 25) ---
 
 def _extrair_com(llama, cfg, **opcoes):
-    return extracao.extrair(texto="...", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
+    return extracao.extrair(texto="dois ovos", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
                             cliente=ClienteLocal(llama=llama, **opcoes))
 
 
@@ -248,22 +248,6 @@ def test_o_padrao_do_cliente_e_o_modo_medido_anulavel(cfg):
     assert {"type": "null"} in schema["properties"]["instructions"]["anyOf"]
 
 
-def test_modo_nao_vazio_obriga_instructions_texto_com_ao_menos_um_caractere(cfg):
-    llama = _LlamaFalso()
-    _extrair_com(llama, cfg, modo_instructions="nao_vazio")
-    schema = _schema_enviado(llama)
-    assert "instructions" in schema["required"]
-    assert schema["properties"]["instructions"] == {"type": "string", "minLength": 1, "title": "Instructions"}
-
-
-def test_modo_vazio_permitido_obriga_a_presenca_mas_aceita_texto_vazio(cfg):
-    llama = _LlamaFalso()
-    _extrair_com(llama, cfg, modo_instructions="vazio_permitido")
-    schema = _schema_enviado(llama)
-    assert "instructions" in schema["required"]
-    assert schema["properties"]["instructions"] == {"type": "string", "title": "Instructions"}
-
-
 def test_modo_de_instructions_invalido_e_erro_na_construcao():
     with pytest.raises(ValueError):
         ClienteLocal(llama=_LlamaFalso(), modo_instructions="talvez")
@@ -271,22 +255,22 @@ def test_modo_de_instructions_invalido_e_erro_na_construcao():
 
 @pytest.mark.parametrize("escrito", ["", "   ", "\n"])
 def test_instructions_vazio_ou_so_espaco_volta_none(cfg, escrito):
-    """Vazio e a forma de o modelo dizer "a fonte nao tem preparo"; o resto do sistema ve None."""
+    """Vazio e outra forma de o modelo dizer "a fonte nao tem preparo"; o resto do sistema ve None."""
     conteudo = json.dumps({"receita_encontrada": True, "title": "x", "instructions": escrito})
-    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="vazio_permitido")
+    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="anulavel")
     assert r.instructions is None
 
 
 def test_instructions_com_texto_e_preservado(cfg):
     conteudo = json.dumps({"receita_encontrada": True, "instructions": "Misture e asse."})
-    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="nao_vazio")
+    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="anulavel")
     assert r.instructions == "Misture e asse."
 
 
 def test_sem_receita_instructions_obrigatorio_nao_deixa_texto_de_enchimento(cfg):
     """Obrigatorio na gramatica obriga a escrever ate quando nao ha receita: isso e descartado."""
     conteudo = json.dumps({"receita_encontrada": False, "instructions": "Misture tudo."})
-    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="nao_vazio")
+    r = _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="anulavel")
     assert r.instructions is None
 
 
@@ -322,13 +306,87 @@ def test_modo_anulavel_nao_apaga_texto_que_e_a_palavra_null(cfg):
     assert r.instructions == "null"
 
 
-def test_modo_anulavel_preserva_texto_e_descarta_enchimento_sem_receita(cfg):
-    conteudo = json.dumps({"receita_encontrada": True, "instructions": "Misture e asse."})
-    assert _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="anulavel").instructions == "Misture e asse."
-    conteudo = json.dumps({"receita_encontrada": False, "instructions": "Misture tudo."})
-    assert _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="anulavel").instructions is None
+# --- limpeza: so existem os modos que a medicao sustenta ---
+
+def test_so_existem_os_modos_none_e_anulavel():
+    from worker.modelo_local import MODOS_INSTRUCTIONS
+    assert set(MODOS_INSTRUCTIONS) == {None, "anulavel"}
+    for morto in ("nao_vazio", "vazio_permitido"):
+        with pytest.raises(ValueError):
+            ClienteLocal(llama=_LlamaFalso(), modo_instructions=morto)
 
 
-def test_modo_anulavel_texto_vazio_ainda_volta_none(cfg):
-    conteudo = json.dumps({"receita_encontrada": True, "instructions": "  "})
-    assert _extrair_com(_LlamaFalso(conteudo=conteudo), cfg, modo_instructions="anulavel").instructions is None
+# --- o que a medicao mediu e o que embarca: o padrao do cliente ---
+
+def test_o_padrao_do_cliente_e_a_configuracao_que_a_medicao_mediu(cfg):
+    """raw_text obrigatorio (sem isso o modelo o omitia em 28 de 30) e instructions obrigatorio e
+    anulavel. A bateria `llm` constroi o cliente SEM passar estas opcoes: se o padrao mudar, muda a medicao."""
+    llama = _LlamaFalso()
+    extracao.extrair(texto="dois ovos", imagens=None, legenda=None, cfg=cfg, etiquetas=ETIQUETAS,
+                     cliente=ClienteLocal(llama=llama))
+    schema = _schema_enviado(llama)
+    assert "raw_text" in schema["$defs"]["IngredienteExtraido"]["required"]
+    assert "instructions" in schema["required"]
+
+
+# --- M3: quem decide se ha fonte e extrair(), pelo conteudo, nao o adaptador pelo marcador ---
+
+@pytest.mark.parametrize("legenda", ["   ", ".", "🔥🔥", "\u200b", "\n\t", "#️⃣ ... !!!"])
+def test_legenda_sem_conteudo_com_imagens_nao_ha_de_onde_extrair(cfg, tmp_path, legenda):
+    """Legenda so de emoji e comum no Instagram. O modelo nao pode ser chamado com fonte vazia."""
+    llama = _LlamaFalso()
+    r, _ = _extrair(llama, cfg, imagens=[_png(tmp_path, i) for i in range(2)], legenda=legenda)
+    assert llama.chamadas == []
+    assert r.receita_encontrada is False and r.ingredients == []
+    assert r.imagens_ignoradas == 2
+
+
+@pytest.mark.parametrize("texto", ["   ", ".", "🔥", "\u200b"])
+def test_transcricao_sem_conteudo_com_imagens_nao_ha_de_onde_extrair(cfg, tmp_path, texto):
+    llama = _LlamaFalso()
+    r, _ = _extrair(llama, cfg, imagens=[_png(tmp_path, 1)], texto=texto)
+    assert llama.chamadas == [] and r.receita_encontrada is False and r.imagens_ignoradas == 1
+
+
+def test_legenda_so_de_emoji_sem_imagens_tambem_nao_chama_o_modelo_local(cfg):
+    llama = _LlamaFalso()
+    r, _ = _extrair(llama, cfg, legenda="🔥🔥")
+    assert llama.chamadas == [] and r.receita_encontrada is False
+
+
+def test_transcricao_vazia_mas_legenda_com_conteudo_extrai_da_legenda(cfg, tmp_path):
+    llama = _LlamaFalso()
+    _extrair(llama, cfg, imagens=[_png(tmp_path, 1)], texto="  ", legenda="🔥 200g de frango 🔥")
+    assert len(llama.chamadas) == 1
+
+
+def test_o_que_a_decisao_de_fonte_usa_e_o_conteudo_nao_a_forma(cfg, tmp_path):
+    """Letra com acento, digito: tem conteudo. So pontuacao, emoji e espaco nao tem."""
+    for legenda in ("2 ovos", "açúcar", "ª"):
+        llama = _LlamaFalso()
+        _extrair(llama, cfg, imagens=[_png(tmp_path, 1)], legenda=legenda)
+        assert len(llama.chamadas) == 1, legenda
+
+
+def test_cliente_que_le_imagem_continua_sendo_chamado_so_com_imagens(cfg, tmp_path):
+    """A regra de 'sem fonte de texto' e do cliente que nao le imagem; o da Anthropic le."""
+    from types import SimpleNamespace
+    chamadas = []
+    r = ReceitaExtraida(receita_encontrada=True)
+    cliente = SimpleNamespace(messages=SimpleNamespace(
+        parse=lambda **kw: chamadas.append(kw) or SimpleNamespace(parsed_output=r)))
+    extracao.extrair(texto=None, imagens=[_png(tmp_path, 1)], legenda="🔥", cfg=cfg,
+                     etiquetas=ETIQUETAS, cliente=cliente)
+    assert len(chamadas) == 1
+
+
+# --- o campo privado nao viaja em serializacao: quebrar barulhento, nao perder calado ---
+
+def test_imagens_ignoradas_nao_entra_no_dump_e_sobrevive_a_copia(cfg, tmp_path):
+    r, _ = _extrair(_LlamaFalso(), cfg, imagens=[_png(tmp_path, 1)], legenda="200g de frango")
+    assert r.imagens_ignoradas == 1
+    assert "imagens_ignoradas" not in r.model_dump() and "_imagens_ignoradas" not in r.model_dump()
+    assert "imagens_ignoradas" not in r.model_dump_json()
+    assert r.model_copy().imagens_ignoradas == 1
+    # Quem reconstroi a receita a partir do dump perde o campo: e por isso que ele e lido explicitamente.
+    assert ReceitaExtraida(**r.model_dump()).imagens_ignoradas == 0
