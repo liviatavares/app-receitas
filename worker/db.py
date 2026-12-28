@@ -42,8 +42,12 @@ def _reivindicar(cli: Client, tabela: str, filtro, *, antes_do_update=lambda: No
     return None
 
 
-def reivindicar_da_fila(cli: Client, *, antes_do_update=lambda: None) -> ItemFila | None:
-    linha = _reivindicar(cli, "import_queue", lambda q: q, antes_do_update=antes_do_update)
+def reivindicar_da_fila(cli: Client, *, ignorar=(), antes_do_update=lambda: None) -> ItemFila | None:
+    """`ignorar`: ids que esta passada já tocou. Uma falha transitória devolve a linha para
+    `pending`, e sem isto a mesma passada a pegaria de novo até gastar as três tentativas."""
+    ids = list(ignorar)
+    filtro = (lambda q: q.not_.in_("id", ids)) if ids else (lambda q: q)
+    linha = _reivindicar(cli, "import_queue", filtro, antes_do_update=antes_do_update)
     if linha is None:
         return None
     return ItemFila(
@@ -81,4 +85,20 @@ def devolver_para_fila(cli: Client, item_id: str, mensagem: str) -> None:
     atual = cli.table("import_queue").select("attempts").eq("id", item_id).single().execute().data
     cli.table("import_queue").update(
         {"status": "pending", "attempts": atual["attempts"] + 1, "error": mensagem}
+    ).eq("id", item_id).eq("status", "processing").execute()
+
+
+def esgotar(cli: Client, item_id: str, mensagem: str) -> None:
+    """Gasta a última tentativa e fecha como `failed`, num update só.
+
+    É o fim da linha de uma falha transitória que bateu em `cfg.max_tentativas`. Precisa
+    existir porque nem `falhar(permanente=True)` (que não encosta em `attempts`) nem
+    `devolver_para_fila` (que volta para `pending`) produzem este estado. Fazê-lo em dois
+    updates deixaria a linha `pending` numa janela em que outra passada a reivindicaria.
+
+    Mesmo guarda de `devolver_para_fila`: só mexe em linha que ainda está `processing`.
+    """
+    atual = cli.table("import_queue").select("attempts").eq("id", item_id).single().execute().data
+    cli.table("import_queue").update(
+        {"status": "failed", "attempts": atual["attempts"] + 1, "error": mensagem}
     ).eq("id", item_id).eq("status", "processing").execute()

@@ -99,3 +99,39 @@ def test_duas_passadas_concorrentes_nao_pegam_a_mesma_linha(fila):
         resultados = list(ex.map(
             lambda c: db.reivindicar_da_fila(c, antes_do_update=barreira.wait), clientes))
     assert sum(r is not None for r in resultados) == 1
+
+
+def test_esgotar_fecha_como_failed_gastando_a_ultima_tentativa(cli, fila):
+    """O teto das tentativas num update só. Devolver para a fila e depois falhar deixaria a
+    linha `pending` numa janela em que outra passada poderia reivindicá-la — a corrida que a
+    reivindicação fechou — e não existe estado `failed` com a última tentativa gasta sem isto."""
+    fila("https://www.tiktok.com/@c/video/1")
+    item = db.reivindicar_da_fila(cli)
+    db.esgotar(cli, item.id, "timeout")
+    linha = linha_de(cli, item.id)
+    assert linha["status"] == "failed" and linha["attempts"] == 1
+    assert linha["error"] == "timeout"
+
+
+def test_esgotar_nao_ressuscita_linha_ja_concluida(cli, fila):
+    """O guarda `status = 'processing'`: sem ele uma chamada tardia fecharia como `failed`
+    uma linha que já terminou bem."""
+    fila("https://www.tiktok.com/@c/video/1")
+    item = db.reivindicar_da_fila(cli)
+    db.concluir(cli, item.id)
+    db.esgotar(cli, item.id, "chamada tardia")
+    linha = linha_de(cli, item.id)
+    assert linha["status"] == "done" and linha["attempts"] == 0 and linha["error"] is None
+
+
+def test_reivindicar_pula_as_linhas_ja_tocadas_na_passada(cli, fila):
+    """Uma falha transitória devolve a linha para `pending`, e `pending` não é fim de fila:
+    sem `ignorar`, a mesma passada a reivindicaria de novo e queimaria as três tentativas
+    de uma vez (e nenhuma outra linha seria processada antes dela)."""
+    fila("https://www.tiktok.com/@c/video/1", criada_em="2026-01-01")
+    fila("https://www.tiktok.com/@c/video/2", criada_em="2026-01-02")
+    primeiro = db.reivindicar_da_fila(cli)
+    db.devolver_para_fila(cli, primeiro.id, "timeout")
+    segundo = db.reivindicar_da_fila(cli, ignorar={primeiro.id})
+    assert segundo.url.endswith("/2")
+    assert db.reivindicar_da_fila(cli, ignorar={primeiro.id, segundo.id}) is None
