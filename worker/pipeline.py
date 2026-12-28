@@ -232,17 +232,18 @@ def processar_transcricao_colada(cli: Client, receita: dict, cfg: Config, *,
                                       etiquetas=etiquetas, idioma=None, cliente=cliente)
         else:
             extraida = ReceitaExtraida(receita_encontrada=False)
+        # `transcricao=None`: com `transcript_pasted_at` preenchido o texto é dela, e `gravar`
+        # não o sobrescreve de propósito.
+        gravacao.gravar(cli, url=url, extraida=extraida, transcricao=None, legenda=legenda)
+        registrar_observacoes(url, extraida)
+        return "done"
     except Exception as erro:
-        # Sem isto a receita ficaria `processing` para sempre: `processing` não é
-        # reivindicável, então ela nunca mais seria processada nem apareceria como falha.
-        log.warning("%s: a extração da transcrição colada falhou — %s", url, _mensagem(erro))
+        # Gravação inclusa, pelo mesmo motivo de `processar_link`: sem isto a receita ficaria
+        # `processing` para sempre — `processing` não é reivindicável, então ela nunca mais
+        # seria processada nem apareceria como falha para a dona colar de novo.
+        log.warning("%s: a transcrição colada não virou receita — %s", url, _mensagem(erro))
         gravacao.registrar_falha(cli, url=url, legenda=legenda)
         return "failed"
-    # `transcricao=None`: com `transcript_pasted_at` preenchido o texto é dela, e `gravar`
-    # não o sobrescreve de propósito.
-    gravacao.gravar(cli, url=url, extraida=extraida, transcricao=None, legenda=legenda)
-    registrar_observacoes(url, extraida)
-    return "done"
 
 
 # --- a passada ---

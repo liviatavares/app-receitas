@@ -376,12 +376,19 @@ def test_transcricao_colada_e_extraida_sem_baixar_nada(cli, receita_curada, cfg,
     assert etapas_falsas.texto_enviado == "bate os ovos"
 
 
-def test_transcricao_colada_que_falha_sai_de_processing(cli, receita_curada, cfg, etapas_falsas):
+@pytest.mark.parametrize("etapa_que_falha", ["extracao", "gravacao"])
+def test_transcricao_colada_que_falha_sai_de_processing(cli, receita_curada, cfg, etapas_falsas,
+                                                        monkeypatch, etapa_que_falha):
     """Receita presa em `processing` não é reivindicável de novo: ela nunca mais seria
-    processada e a tela mostraria um estado que não anda."""
+    processada e a tela mostraria um estado que não anda. Vale para as duas pontas — a
+    extração e a gravação."""
     from conftest import AGORA
     receita_curada(status="pending", raw_transcript="bate os ovos", transcript_pasted_at=AGORA)
-    etapas_falsas.extracao = RuntimeError("extração falhou")
+    if etapa_que_falha == "extracao":
+        etapas_falsas.extracao = RuntimeError("extração falhou")
+    else:
+        monkeypatch.setattr(gravacao, "gravar",
+                            lambda *a, **k: (_ for _ in ()).throw(RuntimeError("banco caiu")))
     pipeline.drenar_uma_vez(cli, cfg)
     assert linha_recipes(cli, "https://tiktok.com/@c/video/1")["status"] != "processing"
 
