@@ -123,6 +123,14 @@ def registrar_observacoes(url: str, receita: ReceitaExtraida) -> None:
     if receita.servings_zerado:
         log.info("%s: o guarda zerou a porção; o modelo dissera servings=%s",
                  url, receita.saida_do_modelo.servings)
+    if receita.numeros_no_preparo_sem_fonte:
+        # INSTRUMENTO, não guarda: o texto foi gravado como veio. `instructions` é o único campo
+        # com número sem rede mecânica e é o que ela lê em voz alta na cozinha ("asse 30 min a
+        # 180 graus" sobre uma fonte que disse "asse até dourar"), então o que falta para decidir
+        # o que fazer é a taxa — e esta linha é a única fonte dela.
+        log.info("%s: o modo de preparo traz número que a fonte não diz: %s. Não mexi no texto "
+                 "(instrumento, não guarda): é medida para a recalibração da regra nº 1.",
+                 url, ", ".join(f"{n:g}" for n in receita.numeros_no_preparo_sem_fonte))
     if receita.imagens_ignoradas:
         log.warning("%s: %d imagens chegaram e o modelo não as leu — se a receita veio magra, "
                     "é por isso (carrossel só com imagem precisa de legenda colada)",

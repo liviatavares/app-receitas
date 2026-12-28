@@ -47,6 +47,13 @@ class ReceitaExtraida(BaseModel):
     _quantidades_zeradas: list[str] = PrivateAttr(default_factory=list)
     _unidades_zeradas: list[str] = PrivateAttr(default_factory=list)
     _servings_zerado: bool = PrivateAttr(default=False)
+    # INSTRUMENTO, não guarda: números presentes no modo de preparo e ausentes da fonte.
+    # `instructions` é o único campo com número que não tem rede mecânica e é o mais visível da
+    # tela (renderizado literal em `receita/[id]/page.tsx`), então "asse 30 min a 180 graus"
+    # sobre uma fonte que disse "asse até dourar" chega à cozinha. Zerar o preparo inteiro por
+    # causa de um número seria perder um preparo bom — remédio pior que a doença —, então aqui
+    # só se mede: sem medida não há decisão, e com medida a decisão fica para depois da carga.
+    _numeros_no_preparo_sem_fonte: list[float] = PrivateAttr(default_factory=list)
     # O que o modelo tinha devolvido antes de o guarda degradar. Existe porque, sem isso,
     # quem medir a saída de `extrair` passa a medir o guarda e não o modelo — a bateria `llm`
     # é justamente isso. Vale também no log: "o modelo disse 1 litro" é o que explica o null.
@@ -67,6 +74,10 @@ class ReceitaExtraida(BaseModel):
     @property
     def servings_zerado(self) -> bool:
         return self._servings_zerado
+
+    @property
+    def numeros_no_preparo_sem_fonte(self) -> list[float]:
+        return self._numeros_no_preparo_sem_fonte
 
     @property
     def saida_do_modelo(self) -> "ReceitaExtraida":

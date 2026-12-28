@@ -420,6 +420,9 @@ def aplicar(receita, *, fonte: str | None) -> None:
     `fonte` é a transcrição mais a legenda. Sem texto da fonte (carrossel sem legenda) não há
     contra o que comparar o raw_text: a checagem B é pulada e isso não é falha. A, C e D
     continuam valendo, porque o raw_text é autocontido.
+
+    Uma coisa aqui MEDE sem degradar: os números do modo de preparo que a fonte não diz. Ver o
+    comentário no fim da função — é instrumento, não guarda, e de propósito.
     """
     # Guardado ANTES de qualquer mudança: quem mede a saída de `extrair` tem de conseguir medir
     # o modelo, não o guarda. Sem isto a bateria `llm` ficaria verde pelo motivo errado.
@@ -447,3 +450,11 @@ def aplicar(receita, *, fonte: str | None) -> None:
         receita._servings_zerado = True
     receita._quantidades_zeradas = zeradas
     receita._unidades_zeradas = unidades
+    # INSTRUMENTO, não guarda, e é a única coisa aqui que mede sem degradar: `instructions` é o
+    # campo com número que não tem rede mecânica nenhuma e é o mais visível da tela, então
+    # "asse 30 min a 180 graus" sobre "asse até dourar" chega à cozinha dela. Zerar o preparo
+    # inteiro por causa de um número seria perder um preparo bom, então o texto sai como veio e
+    # o número vai para o log. Sem fonte textual (carrossel sem legenda) todo número aparece
+    # aqui, pela mesma razão que a checagem B é pulada: não há contra o que comparar.
+    receita._numeros_no_preparo_sem_fonte = sorted(
+        numeros_legiveis(receita.instructions) - numeros_legiveis(fonte))

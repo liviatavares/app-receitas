@@ -625,3 +625,31 @@ def test_o_guarda_sobre_o_registro_inteiro_da_rodada_3():
                 mantidas += 1
                 assert not e_a_invencao, f"invenção aprovada em {antes!r}"
     assert (zeradas, mantidas) == (16, 98)
+
+
+# --- o instrumento de `instructions` (mede, não degrada) ---
+
+def test_o_numero_do_preparo_que_a_fonte_nao_diz_e_registrado():
+    """`instructions` é o único campo com número sem rede mecânica, e é renderizado literal na
+    tela da receita: "asse 30 min a 180 graus" sobre uma fonte que disse "asse até dourar"
+    chega à cozinha. Aqui só se mede — e a medida é o que a decisão de depois da carga precisa."""
+    r = _receita([], instructions="Asse por 30 minutos a 180 graus.")
+    evidencia.aplicar(r, fonte="bate tudo e asse até dourar")
+    assert r.numeros_no_preparo_sem_fonte == [30.0, 180.0]
+
+
+def test_o_numero_do_preparo_que_a_fonte_diz_nao_e_registrado():
+    """O outro lado, que é o que separa instrumento de alarme: número que a fonte sustenta não
+    entra na medida, inclusive por extenso ("trinta" na fonte vale pelo 30 do preparo)."""
+    r = _receita([], instructions="Asse por 30 minutos.")
+    evidencia.aplicar(r, fonte="deixa no forno uns trinta minutos")
+    assert r.numeros_no_preparo_sem_fonte == []
+
+
+def test_o_instrumento_de_instructions_nao_e_guarda():
+    """Zerar o preparo por causa de um número seria perder um preparo bom: o remédio não pode
+    ser pior que a doença. O texto sai desta função exatamente como entrou."""
+    r = _receita([], instructions="Asse por 30 minutos a 180 graus.")
+    evidencia.aplicar(r, fonte="asse até dourar")
+    assert r.instructions == "Asse por 30 minutos a 180 graus."
+    assert r.saida_do_modelo.instructions == "Asse por 30 minutos a 180 graus."

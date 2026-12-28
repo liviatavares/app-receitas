@@ -718,6 +718,24 @@ def test_log_registra_o_que_o_guarda_zerou(cli, fila, cfg, etapas_falsas, caplog
     assert "porção zerada: sim" in caplog.text
 
 
+def test_log_registra_numero_do_preparo_que_a_fonte_nao_diz(cli, fila, cfg, etapas_falsas,
+                                                           caplog):
+    """O instrumento que faltava: `instructions` é o único campo com número que não passa por
+    checagem nenhuma e é o mais visível da tela (renderizado literal em `receita/[id]`). Sem
+    esta linha não existe o dado para decidir se um dia vale um guarda ali — e com ela a
+    decisão fica para depois da primeira carga, com medida na mão em vez de palpite."""
+    receita = receita_inventada()
+    receita.instructions = "Asse por 30 minutos a 180 graus."
+    etapas_falsas.extracao = receita
+    etapas_falsas.transcricao = resultado(texto=FONTE_INVENTADA)   # não diz 30 nem 180
+    fila(URL)
+    with caplog.at_level(logging.INFO, logger="worker"):
+        pipeline.drenar_uma_vez(cli, cfg)
+    assert "o modo de preparo traz número que a fonte não diz: 30, 180" in caplog.text
+    # instrumento, não guarda: o texto foi gravado como veio
+    assert linha_recipes(cli, URL)["instructions"] == "Asse por 30 minutos a 180 graus."
+
+
 def test_log_traz_o_que_o_modelo_dissera_antes_do_guarda(cli, fila, cfg, etapas_falsas, caplog):
     """Medir a receita degradada achando que se mede o modelo foi o defeito que a Task 4c
     pegou: depois do guarda a quantidade é `None` e não explica null nenhum."""
