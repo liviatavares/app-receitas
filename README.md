@@ -300,13 +300,17 @@ mkdir -p ~/.cache/receitas-worker/modelos
 #   RECEITAS_MODELO_GGUF=~/.cache/receitas-worker/modelos/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
 ```
 
-**Sem essa variável — ou com ela apontando para um arquivo que não existe — o
-comando se recusa a rodar.** É de propósito, e é a proteção mais importante
+**Sem essa variável — ou com ela apontando para um arquivo que não existe, ou
+para um `.gguf` que o llama.cpp não consegue carregar — o comando se recusa a
+rodar.** É de propósito, e é a proteção mais importante
 daqui: antes dela, um worker sem modelo baixava e transcrevia cada vídeo
 (minutos de CPU por link) para só então chamar a API paga da Anthropic, que
 está sem saldo. A fila inteira viraria "não consegui extrair" depois de horas
 de trabalho. A checagem acontece **antes de o primeiro item ser
-reivindicado**: nenhuma linha da fila é tocada, nenhuma tentativa é gasta.
+reivindicado**: nenhuma linha da fila é tocada, nenhuma tentativa é gasta. Ela
+inclui **carregar o peso de verdade** — um download truncado passaria por uma
+checagem que só olhasse se o arquivo existe, e aí cada link seria baixado e
+transcrito antes de o modelo falhar.
 
 Quem quiser deliberadamente usar a API da Anthropic pede por escrito
 (`python -m worker --modelo anthropic`) e paga por isso. O silêncio nunca
@@ -349,12 +353,23 @@ num de três estados:
   criada, pelo mesmo motivo). Cada passada toca cada linha no máximo uma vez,
   então são três passadas, não três tentativas seguidas.
 
+O botão *Tentar de novo* da tela de importar **não zera o contador**: uma linha
+que já gastou as três e é retentada tem **uma** tentativa, não três. Se ela
+falhar de novo por motivo transitório, volta direto para `failed`.
+
 Erro que não melhora na segunda vez — schema, credencial, cobrança — fecha
 na primeira, sem gastar as três tentativas em download e CPU.
 
 Depois da fila dos links, a mesma passada drena a **segunda fila**: as receitas
 em que você colou a transcrição à mão. Essas não baixam nem transcrevem nada —
 o texto já está no banco.
+
+Se uma passada morrer no meio — `Ctrl-C`, disco cheio, banco fora do ar — a
+linha que estava sendo processada **volta para a fila**: na hora, se foi
+`Ctrl-C`, e no começo da passada seguinte em qualquer outro caso. É importante
+porque linha parada em "processando" é a única que a tela não consegue mover
+(o botão *Tentar de novo* só alcança as que falharam). Interromper não gasta
+tentativa.
 
 O diretório de trabalho (`~/.cache/receitas-worker` por padrão) é apagado ao
 fim de cada linha, inclusive quando ela falha: o áudio baixado é lixo e a
@@ -388,15 +403,24 @@ legenda não tem de onde extrair, e o jeito é colar a transcrição.
 
 ### Quanto tempo leva
 
-Medido na bateria da Task 4b (50 execuções, máquina compartilhada, modelo
-carregado uma vez): **média de 50 s por receita com ingredientes**, mediana
-49 s, máximo 82 s. Numa máquina livre, execuções isoladas chegaram a 105 e a
-~175 s — a faixa honesta para **as 88 de uma vez é de 1,2 a 4,3 h só de
-extração**, e a transcrição vem por cima (o único número medido dela é 5 s
-para um áudio de 3,8 s; vídeo de verdade ainda não foi cronometrado).
+Medido na bateria da Task 4b (50 execuções, com o peso carregado uma vez e
+reaproveitado): **média de 50 s por receita com ingredientes**, mediana 49 s,
+máximo 82 s. O que piora esse número não é máquina livre contra máquina
+ocupada, são duas outras coisas:
 
-Ou seja: é lote para deixar rodando, não coisa de esperar na tela. Depois da
-primeira carga, cada link novo é um minuto ou dois.
+- **o carregamento do peso**, que um processo novo paga na primeira receita —
+  105 s numa medição isolada. O comando carrega o modelo na partida, antes de
+  tocar na fila, justamente para que isso aconteça uma vez e não por receita;
+- **carga concorrente**: com a máquina em carga ~12 (Chrome aberto em
+  paralelo), as extrações foram de 105 a 210 s, média ~155.
+
+Daí a faixa honesta para **as 88 de uma vez: 1,2 a 4,3 h só de extração**, com
+a transcrição por cima (o único número medido dela é 5 s para um áudio de
+3,8 s; vídeo de verdade ainda não foi cronometrado).
+
+Ou seja: é lote para deixar rodando, não coisa de esperar na tela — e vale
+rodar com o computador parado, não enquanto você usa. Depois da primeira
+carga, cada link novo é um minuto ou dois.
 
 ### O que ele ainda erra
 

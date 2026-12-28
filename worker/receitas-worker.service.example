@@ -27,6 +27,10 @@ EnvironmentFile=%h/app-receitas/.env.worker
 
 Restart=on-failure
 RestartSec=60
+# O codigo 2 e a recusa deliberada do worker: falta RECEITAS_MODELO_GGUF, o arquivo nao existe
+# ou o peso nao carrega. Sem esta linha o systemd reiniciaria a cada 60 s para sempre, enchendo
+# o journal com a mesma mensagem — justo a mensagem que ela precisa ler para consertar.
+RestartPreventExitStatus=2
 
 # Importar e lote, nao interativo: a extracao ocupa todos os nucleos por volta de um
 # minuto por receita, e sem isto o navegador dela engasga enquanto a fila drena.
