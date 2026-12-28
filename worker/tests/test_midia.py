@@ -201,17 +201,28 @@ def test_live_e_recusada_antes_de_baixar(tmp_path, cfg):
     assert len(chamadas) == 1
 
 
-def test_duracao_ausente_e_recusada_como_transitoria(tmp_path, cfg):
+def test_duracao_ausente_nao_para_mais_na_primeira_passada(tmp_path, cfg):
+    """A regra velha recusava aqui, com uma chamada só. Hoje a dúvida vai até o download.
+
+    Este teste existia para travar a recusa (`permanente=False`, `len(chamadas) == 1`). A recusa
+    custou os dez links do Instagram dela em 28/12/2026: eram vídeos de verdade sem o metadado de
+    duração. O que ele trava agora é a regra nova — a dúvida é resolvida medindo, não recusando —,
+    e ele continua provando a coisa que importava: que uma duração *conhecida* e grande demais
+    ainda para antes de baixar (ver `test_video_longo_demais_...`)."""
     info = json.loads((FIXTURES / "ytdlp_video.json").read_text())
     info["duration"] = None
     chamadas = []
+
     def executar(args, **_):
-        chamadas.append(args)
-        return subprocess.CompletedProcess(args, 0, json.dumps(info), "")
-    with pytest.raises(midia.FalhaDownload) as e:
-        midia.baixar(URL, tmp_path, cfg, executar=executar)
-    assert e.value.permanente is False
-    assert len(chamadas) == 1
+        chamadas.append(list(args))
+        if "--dump-single-json" in args:
+            return subprocess.CompletedProcess(args, 0, json.dumps(info), "")
+        (_destino(args) / "video.wav").write_bytes(b"RIFF")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    v = midia.baixar(URL, tmp_path, cfg, executar=executar, medir=lambda _c: 42.0)
+    assert v.duracao_s == 42.0
+    assert len(chamadas) == 2, "metadados e download: a dúvida agora é resolvida, não recusada"
 
 
 def test_sem_formato_de_video_fora_do_tiktok_e_transitorio(tmp_path, cfg):
@@ -236,3 +247,62 @@ def test_falha_do_ytdlp_vira_excecao_com_a_mensagem_dele(tmp_path, cfg):
 def test_baixa_um_tiktok_publico_de_verdade(tmp_path, cfg):
     m = midia.baixar(URL_PUBLICA_CONHECIDA, tmp_path, cfg)
     assert isinstance(m, (midia.Video, midia.Slideshow))
+
+
+# --- Duração ausente: medir o áudio em vez de recusar na dúvida -----------------------------
+#
+# Achado em uso, 28/12/2026: os dez links do Instagram dela são vídeos de verdade ("Video by
+# acozinhadaraisa", mp4), mas o Instagram não informa a duração — `duration: NA`. A trava antiga
+# tratava "não sei quanto dura" como motivo para recusar, e os dez voltavam para a fila até
+# falharem de vez. O teto de 15 min continua valendo; o que muda é QUANDO ele é aplicado: depois
+# de medir o áudio baixado, não antes, com um teto de bytes no download para a dúvida não virar
+# download sem fim.
+
+def _sem_duracao(fixture="ytdlp_video.json", *, registrar=None):
+    info = json.loads((FIXTURES / fixture).read_text())
+    info.pop("duration", None)
+
+    def executar(args, **_):
+        if registrar is not None:
+            registrar.append(list(args))
+        if "--dump-single-json" in args:
+            return subprocess.CompletedProcess(args, 0, json.dumps(info), "")
+        (_destino(args) / "6718335390845095173.wav").write_bytes(b"RIFF")
+        return subprocess.CompletedProcess(args, 0, "", "")
+    return executar
+
+
+def test_sem_duracao_mede_o_audio_e_aceita(cfg, tmp_path):
+    chamadas = []
+    v = midia.baixar(URL, tmp_path, cfg, executar=_sem_duracao(registrar=chamadas),
+                     medir=lambda _caminho: 120.0)
+    assert isinstance(v, midia.Video)
+    assert v.duracao_s == 120.0
+    baixada = [c for c in chamadas if "--extract-audio" in c][0]
+    assert "--max-filesize" in baixada, "download sem teto de bytes é o que a trava antiga evitava"
+
+
+def test_sem_duracao_e_audio_longo_demais_e_permanente(cfg, tmp_path):
+    with pytest.raises(midia.FalhaDownload) as e:
+        midia.baixar(URL, tmp_path, cfg, executar=_sem_duracao(), medir=lambda _c: 5400.0)
+    assert e.value.permanente is True
+    assert "longo demais" in e.value.mensagem
+
+
+def test_sem_duracao_e_sem_conseguir_medir_e_transitorio(cfg, tmp_path):
+    # Não dá para afirmar que cabe no teto nem que não cabe: volta para a fila.
+    with pytest.raises(midia.FalhaDownload) as e:
+        midia.baixar(URL, tmp_path, cfg, executar=_sem_duracao(), medir=lambda _c: None)
+    assert e.value.permanente is False
+    assert "duração" in e.value.mensagem
+
+
+def test_a_medicao_de_verdade_le_um_wav_de_verdade(tmp_path):
+    """O `medir` padrão, contra um arquivo real — sem rede, só ffmpeg/ffprobe locais."""
+    wav = tmp_path / "dois-segundos.wav"
+    subprocess.run(
+        ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
+         "anullsrc=r=16000:cl=mono", "-t", "2", str(wav)],
+        check=True,
+    )
+    assert midia.duracao_do_audio(wav) == pytest.approx(2.0, abs=0.2)

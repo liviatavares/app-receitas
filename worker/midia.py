@@ -109,7 +109,29 @@ def _tem_video(info: dict) -> bool:
     return any(f.get("vcodec") not in (None, "none") for f in info.get("formats") or [])
 
 
-def baixar(url: str, destino: Path, cfg: Config, *, executar=subprocess.run) -> Video | Slideshow:
+def duracao_do_audio(caminho: Path, *, executar=subprocess.run) -> float | None:
+    """Duração em segundos de um arquivo de áudio, pelo ffprobe. `None` quando não dá para saber.
+
+    Existe porque "o yt-dlp não informou a duração" não é o mesmo que "este vídeo não presta": os
+    posts do Instagram vêm com `duration: NA` e são vídeos normais. Medir o que já está no disco
+    responde a pergunta que o metadado não respondeu.
+    """
+    r = executar(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=noprint_wrappers=1:nokey=1", str(caminho)],
+        capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        return None
+    try:
+        return float(r.stdout.strip())
+    except ValueError:
+        return None
+
+
+def baixar(
+    url: str, destino: Path, cfg: Config, *, executar=subprocess.run, medir=None
+) -> Video | Slideshow:
     # `--ignore-config`: o yt-dlp lê `/etc/yt-dlp.conf`, `/etc/yt-dlp/config`,
     # `~/.config/yt-dlp/config`, `~/.config/yt-dlp.conf` e um `yt-dlp.conf` no diretório
     # corrente POR CONTA PRÓPRIA, sem ninguém passar flag. Um `--cookies-from-browser` em
@@ -118,7 +140,7 @@ def baixar(url: str, destino: Path, cfg: Config, *, executar=subprocess.run) -> 
     # inspeciona os argumentos que NÓS montamos. A promessa "sem cookies, nunca" não é detalhe
     # de implementação, é o que protege a conta dela de restrição; esta palavra é o que a
     # transforma de invariante que vale hoje em invariante garantida pelo código.
-    # O serviço systemd fixa `WorkingDirectory=%h/app-receitas`, então o `yt-dlp.conf` do
+    # O serviço systemd fixa `WorkingDirectory` na raiz do repositório, então o `yt-dlp.conf` do
     # diretório corrente é um arquivo na raiz do repositório: nem precisa de root para existir.
     base = [sys.executable, "-m", "yt_dlp", "--no-warnings", "--ignore-config"]  # o yt-dlp do mesmo venv, sem depender do PATH
     modelo = str(destino / "%(autonumber)s.%(ext)s")
@@ -159,12 +181,11 @@ def baixar(url: str, destino: Path, cfg: Config, *, executar=subprocess.run) -> 
     if info.get("live_status") in ("is_live", "is_upcoming"):
         raise FalhaDownload("transmissão ao vivo: não há duração a respeitar", permanente=True)
 
-    # Duração ausente: recusamos (transitório, custa uma tentativa se for falha passageira
-    # do metadado). Aceitar custaria um download sem teto, que é o que a regra existe p/ evitar.
+    # Duração ausente não é recusa. O teto de 15 min continua valendo — o que muda é quando ele é
+    # aplicado: aqui, se o metadado disser; depois do download, medindo o áudio, se não disser. O
+    # download da dúvida vai com teto de bytes para não virar download sem fim.
     duracao = info.get("duration")
-    if duracao is None:
-        raise FalhaDownload("o yt-dlp não informou a duração do vídeo", permanente=False)
-    if duracao > cfg.duracao_maxima_s:
+    if duracao is not None and duracao > cfg.duracao_maxima_s:
         raise FalhaDownload(
             f"vídeo longo demais: duração de {duracao / 60:.0f} min, o máximo é "
             f"{cfg.duracao_maxima_s / 60:.0f} min",
@@ -172,9 +193,10 @@ def baixar(url: str, destino: Path, cfg: Config, *, executar=subprocess.run) -> 
         )
 
     # Passada 2: o download, já como WAV 16 kHz mono (o que o Whisper quer).
+    teto = [] if duracao is not None else ["--max-filesize", f"{cfg.tamanho_maximo_mb}m"]
     r = executar(
         [*base, "--extract-audio", "--audio-format", "wav", "--postprocessor-args", "-ar 16000 -ac 1",
-         "-o", modelo, url],
+         *teto, "-o", modelo, url],
         capture_output=True, text=True,
     )
     if r.returncode != 0:
@@ -182,4 +204,21 @@ def baixar(url: str, destino: Path, cfg: Config, *, executar=subprocess.run) -> 
     audios = sorted(destino.glob("*.wav"))
     if not audios:
         raise FalhaDownload("o yt-dlp terminou sem gerar o áudio", permanente=False)
+
+    if duracao is None:
+        medida = (medir or duracao_do_audio)(audios[0])
+        if medida is None:
+            # Nem o metadado nem o arquivo responderam: não dá para afirmar que cabe no teto.
+            raise FalhaDownload(
+                "não consegui descobrir a duração: nem o yt-dlp a informou, nem o ffprobe a leu",
+                permanente=False,
+            )
+        if medida > cfg.duracao_maxima_s:
+            raise FalhaDownload(
+                f"vídeo longo demais: duração de {medida / 60:.0f} min, o máximo é "
+                f"{cfg.duracao_maxima_s / 60:.0f} min",
+                permanente=True,
+            )
+        duracao = medida
+
     return Video(audios[0], legenda, float(duracao))

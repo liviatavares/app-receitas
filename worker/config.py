@@ -15,6 +15,10 @@ class Config:
     intervalo_s: int = 30
     max_tentativas: int = 3
     duracao_maxima_s: int = 900
+    # Teto de bytes do download, e só vale quando a duração é desconhecida: é o que impede a
+    # dúvida de virar download sem fim. Generoso de propósito — ele não é a regra, é o para-choque;
+    # quem recusa por tamanho é o teto de duração, medido depois.
+    tamanho_maximo_mb: int = 500
     max_imagens: int = 8
     dir_trabalho: Path = Path.home() / ".cache" / "receitas-worker"
     caminho_modelo: Path | None = None  # .gguf do modelo local de extração (RECEITAS_MODELO_GGUF)

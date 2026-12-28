@@ -140,6 +140,12 @@ def test_sem_caminho_de_modelo_o_erro_diz_qual_variavel_falta():
 
 def test_caminho_do_modelo_vem_do_ambiente(monkeypatch, tmp_path):
     from worker import config
+    # `carregar()` junta o ambiente COM o `.env.worker` do disco, e este teste afirma, no fim, que
+    # sem a variável o caminho é None. Isso só era verdade enquanto a chave não existisse no
+    # arquivo de quem roda a suíte — em 28/12/2026 ela passou a existir e o teste virou vermelho,
+    # sem nada no código ter mudado. Apontar o arquivo para um caminho vazio faz o teste medir o
+    # que ele nomeia (o ambiente), e não a máquina.
+    monkeypatch.setattr(config, "ARQUIVO_ENV", tmp_path / "nao-existe.env")
     monkeypatch.setenv("SUPABASE_URL", "u")
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "k")
     monkeypatch.setenv("RECEITAS_MODELO_GGUF", str(tmp_path / "m.gguf"))
