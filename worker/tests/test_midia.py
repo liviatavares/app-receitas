@@ -122,7 +122,9 @@ def test_video_no_limite_exato_e_aceito(tmp_path, cfg):
     ("ERROR: This post is private", True),
     ("ERROR: Unable to download webpage: <urlopen error timed out>", False),
     ("ERROR: HTTP Error 429: Too Many Requests", False),
-    ("ERROR: [TikTok] 7001934543861059846: Your IP address is blocked from accessing this post", False),
+    # Era False até 27/12. Virou True por ruling: bloqueio de IP é condição global, não
+    # propriedade do post — repetir não compra chance, e o desfecho é `failed` nos dois casos.
+    ("ERROR: [TikTok] 7001934543861059846: Your IP address is blocked from accessing this post", True),
     ("ERROR: algo que ninguém previu", False),
 ])
 def test_classificacao_de_falha(stderr, permanente):
@@ -141,14 +143,37 @@ def test_classificacao_de_falha(stderr, permanente):
     "ERROR: [Foo] 1: Login required to watch this",
     "ERROR: [Foo] 1: This content requires login",
     "ERROR: [TikTok] 1: You do not have permission to view this post. Log into an account that has access. Use --cookies-from-browser or --cookies for the authentication.",
+    # Texto exato de uma execução real contra o TikTok, capturado em 27/12 (e a Task 2 já o
+    # tinha visto ao vivo em 22/12, em todo slideshow que tentou — é a prova de que o
+    # bloqueio é do IP e não do post).
+    "ERROR: [TikTok] 1: Your IP address is blocked from accessing this post",
 ])
 def test_cada_fragmento_permanente_e_reconhecido(stderr):
     assert midia.e_permanente(stderr) is True
 
 
 def test_resposta_vazia_do_instagram_e_transitoria():
-    # Também vem de limite de taxa/bloqueio de IP, então não pode queimar a receita.
+    # A linha que separa esta do bloqueio de IP: classificamos pelo que a mensagem AFIRMA, não
+    # pelo que pode tê-la causado. Esta pode vir de limite de taxa, de bloqueio ou de login, e
+    # não diz qual — então é transitória, para não queimar a receita por adivinhação.
     assert midia.e_permanente("ERROR: [Instagram] x: Instagram sent an empty media response.") is False
+
+
+def test_limite_de_taxa_continua_transitorio():
+    """O 429 é o caso em que tentar de novo RESOLVE: é por isso que o recorte do bloqueio de
+    IP não pode ser largo o bastante para engolir limite de taxa."""
+    assert midia.e_permanente("ERROR: HTTP Error 429: Too Many Requests") is False
+
+
+def test_recorte_do_bloqueio_nao_e_largo_demais():
+    """O recorte é "ip address is blocked", não "is blocked". O genérico pegaria também
+    bloqueio de conteúdo ou de país, que é OUTRA condição — não é global, a resposta certa
+    pode ser outra, e não há medição por trás dela.
+
+    O fraseado abaixo é ILUSTRATIVO, não stderr capturado: o que este teste trava é a largura
+    do recorte (com `"is blocked"` no lugar dele, cai), não o texto exato do yt-dlp.
+    """
+    assert midia.e_permanente("ERROR: [Foo] 1: This video is blocked in your country") is False
 
 
 def test_live_e_recusada_antes_de_baixar(tmp_path, cfg):

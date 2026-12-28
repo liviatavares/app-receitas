@@ -344,7 +344,7 @@ num de três estados:
   *(receita incompleta)* ao lado do nome.
 - **`failed` de vez** — perfil privado, vídeo removido, link que exige login,
   transmissão ao vivo, vídeo maior que 15 min, slideshow do TikTok (o `yt-dlp`
-  só entrega o áudio desses). O erro fica na linha da fila, a tela de importar
+  só entrega o áudio desses) e **bloqueio de IP pelo TikTok**. O erro fica na linha da fila, a tela de importar
   o mostra, e **a receita é criada mesmo assim**, com `failed`, justamente para
   você poder abrir e colar a transcrição à mão. No site ela aparece como "não
   consegui extrair".
@@ -357,8 +357,16 @@ O botão *Tentar de novo* da tela de importar **não zera o contador**: uma linh
 que já gastou as três e é retentada tem **uma** tentativa, não três. Se ela
 falhar de novo por motivo transitório, volta direto para `failed`.
 
-Erro que não melhora na segunda vez — schema, credencial, cobrança — fecha
-na primeira, sem gastar as três tentativas em download e CPU.
+Erro que não melhora na segunda vez — schema, credencial, cobrança, bloqueio de
+IP — fecha na primeira, sem gastar as três tentativas em download e CPU.
+
+**Se TODOS os links falharem**, é quase certo que seja bloqueio de IP e não
+receita quebrada: o erro de cada linha, na tela de importar, vai dizer
+`Your IP address is blocked from accessing this post`. O TikTok já respondeu
+isso nesta máquina (22/12 e 27/12). Não há o que consertar no worker — é
+esperar, ou trocar de rede, e usar o botão *Tentar de novo*. Por isso o
+bloqueio fecha a linha na primeira tentativa em vez de gastar três: o desfecho
+é o mesmo, e a diferença é descobrir em minutos em vez de numa noite.
 
 Depois da fila dos links, a mesma passada drena a **segunda fila**: as receitas
 em que você colou a transcrição à mão. Essas não baixam nem transcrevem nada —

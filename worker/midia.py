@@ -20,6 +20,17 @@ _PERMANENTES = (
     "login required",
     "requires login",
     "--cookies",
+    # Bloqueio de IP (visto ao vivo em 22/12, na Task 2, e de novo em 27/12 — texto exato no
+    # teste). Era transitório até 27/12 e virou permanente por um motivo que não é sobre o
+    # link: **bloqueio de IP é condição global, não propriedade do post**. Se o IP está
+    # bloqueado, todo link falha igual, então repetir o download três vezes não compra chance
+    # nenhuma — só gasta tempo e CPU para terminar em `failed` do mesmo jeito, horas depois.
+    # A receita continua sendo criada e o `retentar` da tela continua disponível, então
+    # nada se perde: o que muda é ela descobrir em minutos em vez de numa noite.
+    # O recorte é "ip address is blocked" e não "is blocked": o genérico pegaria também o
+    # bloqueio por país/direitos autorais, que é outra condição, com outra resposta certa e
+    # nenhuma medição por trás.
+    "ip address is blocked",
 )
 
 
