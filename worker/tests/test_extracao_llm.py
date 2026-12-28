@@ -3,10 +3,21 @@
 Roda sob demanda:  RECEITAS_MODELO_GGUF=/caminho/modelo.gguf .venv/bin/python -m pytest -m llm
 Sem RECEITAS_MODELO_GGUF cai na API da Anthropic (gasta dinheiro).
 
-Estes testes medem um MODELO, nao codigo nosso: a prova nao e mutacao, e a TAXA de aprovacao
-sobre varias rodadas (RECEITAS_LLM_REPETICOES, padrao 5). Cada rodada usa uma semente diferente
-e RECEITAS_LLM_TEMPERATURA (padrao 0.7): com temperatura 0 todas as rodadas seriam a mesma
-resposta repetida e "5 de 5" nao diria nada. Para ler a resposta gulosa, use TEMPERATURA=0.
+Estes testes medem um MODELO, nao codigo nosso: a prova nao e mutacao, e a aprovacao caso a caso.
+
+**O PADRAO E A CONFIGURACAO QUE EMBARCA: temperatura 0,0 e uma rodada.** E a decodificacao que
+`__main__` monta (`ClienteLocal(caminho=...)` -> `temperatura=0.0, semente=0`), ou seja a resposta
+que a Livia vai receber de verdade. Com temperatura 0 a decodificacao e gulosa: as sementes nao
+mudam a resposta, entao repetir nao mede taxa nenhuma e por isso o padrao e uma rodada so.
+
+Para medir a TAXA DE INVENCAO, que e outra pergunta, suba a temperatura:
+`RECEITAS_LLM_TEMPERATURA=0.7 RECEITAS_LLM_REPETICOES=5` — cada rodada usa uma semente diferente e
+"5 de 5" volta a dizer alguma coisa. T=0,7 inventa mais, entao esse modo e o pior caso, e e contra
+ele que o guarda da regra nº 1 foi calibrado. **Os numeros-manchete do projeto (16/16 invencoes de
+quantidade, 23/23 porcoes, 0 null falso em 98 quantidades boas) sairam majoritariamente desse modo,
+nao do que embarca** — 70 das 80 execucoes da rodada 3 sao T=0,7. Ver
+`task-4b-report.md` e `medicoes-rodada-3/`.
+
 RECEITAS_LLM_REGISTRO=arquivo.jsonl grava, por rodada, a fonte, a saida, o tempo, as observacoes
 por ingrediente e a lista `invencoes` (tudo o que a saida afirma e a fonte nao sustenta).
 
@@ -14,6 +25,7 @@ O cliente e construido COM O PADRAO do ClienteLocal, sem opcao nenhuma alem da t
 semente: a medicao descreve o que embarca. (Antes havia variaveis de ambiente que ligavam o modo
 estrito e o de instructions; a bateria padrao rodava sem elas e media outra configuracao.)
 """
+import inspect
 import json
 import os
 import re
@@ -29,8 +41,13 @@ from worker.modelo_local import ClienteLocal
 
 FIXTURES = Path(__file__).parent / "fixtures"
 ETIQUETAS = ["café da manhã", "almoço", "janta", "lanche", "saudável", "rápida", "comfort"]
-REPETICOES = int(os.environ.get("RECEITAS_LLM_REPETICOES", "5"))
-TEMPERATURA = float(os.environ.get("RECEITAS_LLM_TEMPERATURA", "0.7"))
+# O padrao e o que `__main__.construir_cliente` embarca: `ClienteLocal(caminho=...)`, isto e
+# temperatura 0,0. Lido do proprio construtor para nao haver dois lugares dizendo o padrao.
+_PRODUCAO = inspect.signature(ClienteLocal.__init__).parameters["temperatura"].default
+TEMPERATURA = float(os.environ.get("RECEITAS_LLM_TEMPERATURA", _PRODUCAO))
+# Com temperatura 0 a decodificacao e gulosa e as sementes dao a mesma resposta: repetir nao mede
+# taxa, so queima CPU (sao ~40 s por execucao). Acima de 0, 5 rodadas, que e o modo da taxa.
+REPETICOES = int(os.environ.get("RECEITAS_LLM_REPETICOES", "1" if TEMPERATURA == 0 else "5"))
 RODADAS = pytest.mark.parametrize("rodada", range(REPETICOES))
 KG = {"kg", "kgs", "quilo", "quilos", "quilograma", "quilogramas"}
 
