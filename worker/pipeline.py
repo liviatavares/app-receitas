@@ -32,6 +32,7 @@ from worker.modelo_local import ErroModeloLocal
 log = logging.getLogger("worker.pipeline")
 
 _MAX_MENSAGEM = 200  # a mensagem vai para `import_queue.error`, que a tela de importar mostra
+_ERRO_NAO_PREVISTO = "erro não previsto no worker; veja o log da passada"
 
 
 @dataclass(frozen=True)
@@ -266,6 +267,31 @@ def processar_transcricao_colada(cli: Client, receita: dict, cfg: Config, *,
 
 # --- a passada ---
 
+def _desistir_da_linha(cli: Client, url: str, fechar) -> str:
+    """Último recurso: uma linha explodiu de um jeito que o processamento não previu.
+
+    `processar_link` já trata toda exceção da parte dele, então o que chega aqui vem da própria
+    escrita de fechamento — ou é um defeito nosso que só aquela linha dispara. Nos dois casos a
+    **passada não pode morrer**, e o motivo forte não é perder uma passada: é que, se o defeito
+    for daquela linha, ela mata toda passada futura **no mesmo ponto** (a varredura a devolve
+    para `pending`, a reivindicação a pega de novo por ser a mais antiga, e o processo repete),
+    e as outras 87 nunca mais são processadas. Uma linha envenenada entope a fila inteira.
+
+    Marcar como `failed` em vez de devolver para `pending` é de propósito, pelo mesmo motivo:
+    devolvida, ela repetiria o mesmo erro para sempre.
+
+    Se nem marcar der certo — é o caso em que o próprio banco está fora —, a linha fica
+    `processing` e a varredura da passada seguinte a pega. O id já está em `vistos`, então esta
+    passada segue em frente de qualquer jeito; e se o banco estiver mesmo fora, a próxima
+    reivindicação levanta e a passada morre ali, que é o certo.
+    """
+    log.exception("%s: erro não previsto; desisto desta linha e sigo para a próxima", url)
+    try:
+        fechar()
+    except Exception:
+        log.exception("%s: nem a marcação de falha funcionou; fica para a varredura", url)
+    return "failed"
+
 def drenar_uma_vez(cli: Client, cfg: Config, *, etapas: Etapas | None = None,
                    cliente=None) -> tuple[int, int]:
     """Drena as duas filas até as duas estarem vazias. Devolve `(processadas, falhadas)`.
@@ -287,15 +313,27 @@ def drenar_uma_vez(cli: Client, cfg: Config, *, etapas: Etapas | None = None,
     # Receita que volta de `gravar` nunca fica `pending` (o status recalculado é
     # complete/incomplete/failed), então esta fila não se realimenta dentro da passada.
     while (colada := db.reivindicar_transcricao_colada(cli)) is not None:
-        estado = processar_transcricao_colada(cli, colada, cfg, etiquetas=etiquetas,
-                                              etapas=etapas, cliente=cliente)
+        try:
+            estado = processar_transcricao_colada(cli, colada, cfg, etiquetas=etiquetas,
+                                                  etapas=etapas, cliente=cliente)
+        except Exception:
+            # `Exception`, não `BaseException`: o `Ctrl-C` tem de continuar subindo.
+            estado = _desistir_da_linha(
+                cli, colada["source_url"],
+                lambda: gravacao.registrar_falha(cli, url=colada["source_url"],
+                                                 legenda=colada["caption"]))
         processadas, falhadas = _contar(estado, processadas, falhadas)
 
     vistos: set[str] = set()
     while (item := db.reivindicar_da_fila(cli, ignorar=vistos)) is not None:
-        vistos.add(item.id)
-        estado = processar_link(cli, item, cfg, etiquetas=etiquetas, etapas=etapas,
-                                cliente=cliente)
+        vistos.add(item.id)   # antes de processar: é o que garante que a passada anda
+        try:
+            estado = processar_link(cli, item, cfg, etiquetas=etiquetas, etapas=etapas,
+                                    cliente=cliente)
+        except Exception:
+            estado = _desistir_da_linha(
+                cli, item.url,
+                lambda: db.falhar(cli, item.id, _ERRO_NAO_PREVISTO, permanente=True))
         processadas, falhadas = _contar(estado, processadas, falhadas)
 
     if processadas or falhadas:

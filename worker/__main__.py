@@ -1,15 +1,23 @@
 """O comando: `python -m worker` faz uma passada; `--watch` repete a cada `intervalo_s`.
 
-A primeira coisa que ele faz é conferir que há um modelo de extração utilizável, ANTES de
-reivindicar o primeiro item da fila. Sem essa checagem, uma variável de ambiente esquecida
-faria o worker baixar e transcrever cada vídeo (minutos de CPU por link) para só então
-chamar uma API sem saldo e marcar a linha como falha: a fila inteira viraria `failed` depois
-de horas de trabalho, e a dona abriria o site com 88 receitas dizendo "não consegui extrair".
+A primeira coisa que ele faz é conferir as **pré-condições da passada inteira**, ANTES de
+reivindicar o primeiro item: um modelo de extração que carrega, e um diretório de trabalho em
+que dê para escrever. As duas são condição do lote, não propriedade de um link, e por isso são
+recusadas aqui com saída 2 em vez de viradas em falha de cada linha.
+
+O motivo é medido, nos dois casos. Sem a checagem do modelo, uma variável de ambiente
+esquecida faria o worker baixar e transcrever cada vídeo (minutos de CPU por link) para só
+então chamar uma API sem saldo. Sem a checagem do diretório, `dir_trabalho` não gravável vira
+`OSError` por link — que é transitório, logo três tentativas — e a fila inteira termina
+`failed` em três passadas (90 s em `--watch`), com as 88 receitas criadas e nenhum download
+jamais tentado. Nos dois casos ela abriria o site com 88 receitas dizendo "não consegui
+extrair", e nos dois casos nada havia de errado com os links.
 """
 import argparse
 import logging
 import sys
 import time
+from pathlib import Path
 
 from worker import config, db, modelo_local, pipeline
 from worker.config import Config
@@ -39,6 +47,28 @@ def verificar_backend(cfg: Config, modelo: str) -> None:
             f"RECEITAS_MODELO_GGUF aponta para {cfg.caminho_modelo}, que não existe no disco. "
             "Baixe o peso (ver a seção 'O worker' no README) ou corrija o caminho."
         )
+
+
+def verificar_dir_trabalho(cfg: Config) -> None:
+    """Dá para escrever em `dir_trabalho`? Pré-condição da passada, pelo mesmo motivo do peso.
+
+    Não basta `mkdir(exist_ok=True)`: num diretório que já existe e não é gravável o `mkdir`
+    passa liso e a falha reaparece por link, que é exatamente o que esta checagem existe para
+    impedir. Então a prova é escrever: um arquivo sonda, criado e apagado.
+    """
+    caminho = Path(cfg.dir_trabalho)
+    try:
+        caminho.mkdir(parents=True, exist_ok=True)
+        sonda = caminho / ".escrita-ok"
+        sonda.write_bytes(b"ok")
+        sonda.unlink()
+    except OSError as erro:
+        raise ErroDeConfiguracao(
+            f"não consigo escrever no diretório de trabalho {caminho} "
+            f"({type(erro).__name__}: {erro}). É onde o áudio de cada vídeo é baixado antes de "
+            "ser transcrito. Confira a permissão e o espaço em disco. Nenhum item da fila foi "
+            "tocado."
+        ) from erro
 
 
 def construir_cliente(cfg: Config, modelo: str):
@@ -96,6 +126,7 @@ def principal(argv=None, *, dormir=time.sleep) -> int:
     cfg = config.carregar()
     try:
         verificar_backend(cfg, args.modelo)
+        verificar_dir_trabalho(cfg)
         cliente = construir_cliente(cfg, args.modelo)
         # Antes de `db.cliente`, de propósito: nada que possa recusar a extração pode
         # acontecer depois de a primeira linha estar reivindicada.

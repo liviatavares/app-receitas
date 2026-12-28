@@ -127,6 +127,12 @@ def devolver_abandonadas(cli: Client) -> int:
     o outro está processando, e aí ela precisa de recorte por tempo (ou de `locked_by`). Junto
     com isso, o `attempts` de `devolver_para_fila` e de `esgotar` precisa virar incremento
     atômico — o comentário em `devolver_para_fila` já avisa disso pelo mesmo motivo.
+
+    E o ponto pior, que não é o começo da passada: `pipeline` também chama esta função **de
+    dentro do tratamento de `Ctrl-C`**, no meio da passada. Com dois workers, esse caminho
+    devolveria para `pending` a linha que o OUTRO está processando legitimamente — e o `Ctrl-C`
+    de um worker viraria reprocessamento no outro. Quem for tornar isto multi-worker precisa
+    trocar aquele caminho por uma devolução dirigida a um id só, não por esta varredura.
     """
     fila = cli.table("import_queue").update({"status": "pending"}) \
         .eq("status", "processing").execute().data

@@ -13,6 +13,7 @@ Dois fakes precisam poder falhar, e é por isso que não são mocks vazios:
   apontaria para `~/.cache` e o teste olharia o diretório errado.
 """
 import logging
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,6 +27,7 @@ from worker.config import Config
 from worker.extracao import IngredienteExtraido, ReceitaExtraida
 
 URL = "https://www.tiktok.com/@c/video/1"
+OUTRA_URL = "https://www.tiktok.com/@c/video/2"
 # A fonte do caminho feliz. O guarda da evidência compara o `raw_text` com ela, então os
 # valores da receita falsa abaixo têm de estar escritos aqui — como numa transcrição real.
 FONTE = "bate os ovos e põe 200 g de queijo ralado. leva à frigideira até dourar."
@@ -320,7 +322,9 @@ def test_erro_de_runtime_volta_para_a_fila(cli, fila, cfg, etapas_falsas):
     """O outro lado da classificação: rede, I/O e runtime do modelo melhoram na segunda."""
     etapas_falsas.extracao = RuntimeError("extração falhou")
     fila(URL)
-    pipeline.drenar_uma_vez(cli, cfg)
+    # Conta como FALHADA, não como processada: 88 links caindo por rede fora imprimiriam
+    # "88 processada(s), 0 falhada(s)" — o número que diz que deu tudo certo quando nada deu.
+    assert pipeline.drenar_uma_vez(cli, cfg) == (0, 1)
     linha = linha_de(cli, _id_da_fila(cli, URL))
     assert linha["status"] == "pending" and linha["attempts"] == 1
 
@@ -435,23 +439,51 @@ def test_ctrl_c_devolve_a_linha_sem_gastar_tentativa(cli, fila, cfg, etapas_fals
 
 def test_falha_na_propria_escrita_de_fechamento_e_consertada_na_passada_seguinte(
         cli, fila, cfg, etapas_falsas, monkeypatch):
-    """A quarta porta: se `db.falhar` for quem explode, nem o `except` fecha a linha. Nenhum
-    teste de gravação pega isso, porque a gravação não está nesse caminho — quem pega é a
-    varredura."""
+    """A quarta porta: se `db.falhar` for quem explode, nem o `except` de `processar_link`
+    fecha a linha. Nenhum teste de gravação pega isso, porque a gravação não está nesse
+    caminho. Duas coisas têm de valer: a passada **não morre** (a segunda linha é processada
+    mesmo assim) e a varredura da passada seguinte conserta as presas."""
     etapas_falsas.midia = midia.FalhaDownload("perfil privado", permanente=True)
     falhar_de_verdade = db.falhar
     monkeypatch.setattr(db, "falhar",
                         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("banco caiu")))
-    fila(URL)
-    with pytest.raises(RuntimeError):
-        pipeline.drenar_uma_vez(cli, cfg)
+    fila(URL, criada_em="2026-01-01")
+    fila(OUTRA_URL, criada_em="2026-01-02")
+    assert pipeline.drenar_uma_vez(cli, cfg) == (0, 2)   # as DUAS linhas foram tentadas
     assert linha_de(cli, _id_da_fila(cli, URL))["status"] == "processing"
+    assert linha_de(cli, _id_da_fila(cli, OUTRA_URL))["status"] == "processing"
     # NUNCA `monkeypatch.undo()` aqui: a fixture `etapas_falsas` usa a MESMA instância de
     # monkeypatch, então `undo()` devolveria as etapas de verdade e a segunda passada rodaria
     # o yt-dlp contra o TikTok (acontecido, e é como este comentário nasceu).
     monkeypatch.setattr(db, "falhar", falhar_de_verdade)
     pipeline.drenar_uma_vez(cli, cfg)
     assert linha_de(cli, _id_da_fila(cli, URL))["status"] == "failed"
+
+
+def test_linha_envenenada_nao_entope_a_fila(cli, fila, cfg, etapas_falsas, monkeypatch):
+    """Um erro não previsto que só UMA linha dispara não pode matar a passada: a varredura a
+    devolveria para `pending`, a reivindicação a pegaria de novo por ser a mais antiga, e ela
+    mataria toda passada futura no mesmo ponto — as outras 87 nunca mais processadas. Por isso
+    ela é marcada `failed` (devolvê-la para `pending` repetiria o erro para sempre) e a
+    passada segue."""
+    processar_de_verdade = pipeline.processar_link
+    envenenada = []
+
+    def processar(cli_, item, cfg_, **kw):
+        # Qualquer erro que escape de `processar_link` — na prática, a escrita de fechamento
+        # ou um defeito nosso disparado por aquela linha. Aqui injetado direto, para o teste
+        # falar da regra do laço e não de qual escrita por dentro explodiu.
+        if not envenenada:
+            envenenada.append(item.id)
+            raise RuntimeError("defeito que só esta linha dispara")
+        return processar_de_verdade(cli_, item, cfg_, **kw)
+
+    monkeypatch.setattr(pipeline, "processar_link", processar)
+    fila(URL, criada_em="2026-01-01")
+    fila(OUTRA_URL, criada_em="2026-01-02")
+    assert pipeline.drenar_uma_vez(cli, cfg) == (1, 1)
+    assert linha_de(cli, envenenada[0])["status"] == "failed"
+    assert linha_de(cli, _id_da_fila(cli, OUTRA_URL))["status"] == "done"
 
 
 # --- a segunda fila, e a fila vazia ---
@@ -480,6 +512,22 @@ def test_transcricao_colada_que_falha_sai_de_processing(cli, receita_curada, cfg
                             lambda *a, **k: (_ for _ in ()).throw(RuntimeError("banco caiu")))
     pipeline.drenar_uma_vez(cli, cfg)
     assert linha_recipes(cli, "https://tiktok.com/@c/video/1")["status"] != "processing"
+
+
+def test_ctrl_c_na_transcricao_colada_devolve_a_receita(cli, receita_curada, cfg,
+                                                        etapas_falsas):
+    """O `Ctrl-C` tem de devolver a linha nas DUAS filas. Sem isto a receita fica "sendo
+    extraída" na tela até a varredura da passada seguinte — e é a fila em que ela acabou de
+    agir, logo a que ela está olhando."""
+    from conftest import AGORA, recipe
+    rid = receita_curada(status="pending", raw_transcript="bate os ovos",
+                         transcript_pasted_at=AGORA)
+    etapas_falsas.extracao = KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        pipeline.drenar_uma_vez(cli, cfg)
+    linha = recipe(cli, rid)
+    assert linha["status"] == "pending"
+    assert linha["transcript_pasted_at"] is not None   # ainda reivindicável na próxima passada
 
 
 def test_fila_vazia_nao_faz_nada_e_nao_quebra(cli, cfg):
@@ -638,6 +686,67 @@ def test_comando_recusa_gguf_corrompido_sem_tocar_na_fila(cli, fila, cfg, tmp_pa
     linha = linha_de(cli, _id_da_fila(cli, URL))
     assert linha["status"] == "pending" and linha["attempts"] == 0
     assert "não carregou" in capsys.readouterr().err
+
+
+def test_comando_recusa_dir_de_trabalho_impossivel_sem_tocar_na_fila(cli, fila, gguf_falso,
+                                                                    tmp_path, monkeypatch,
+                                                                    capsys):
+    """Poder escrever em `dir_trabalho` é condição da passada inteira, não propriedade de um
+    link. Como falha por link ela era transitória (`OSError` não casa com nada em
+    `e_permanente`), então cada link gastava as três tentativas: medido, a fila inteira
+    terminava `failed` em três passadas — 90 s em `--watch` — com as 88 receitas criadas e
+    nenhum download jamais tentado."""
+    from worker import __main__ as comando
+    arquivo = tmp_path / "isto-e-um-arquivo"
+    arquivo.write_text("não sou diretório")
+    chamadas = []
+    cfg_ruim = Config(supabase_url="x", service_role_key="y", dir_trabalho=arquivo,
+                      caminho_modelo=gguf_falso)
+    monkeypatch.setattr(config, "carregar", lambda: cfg_ruim)
+    monkeypatch.setattr(pipeline, "drenar_uma_vez", lambda *a, **k: chamadas.append(1) or (0, 0))
+    fila(URL)
+    assert comando.principal([]) == 2
+    assert chamadas == []
+    linha = linha_de(cli, _id_da_fila(cli, URL))
+    assert linha["status"] == "pending" and linha["attempts"] == 0
+    assert "diretório de trabalho" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root escreve em diretório sem permissão")
+def test_comando_recusa_dir_de_trabalho_sem_permissao(cfg, gguf_falso, tmp_path, monkeypatch,
+                                                      capsys):
+    """`mkdir(exist_ok=True)` passa liso num diretório que já existe e não é gravável — por
+    isso a checagem escreve um arquivo sonda em vez de só criar o diretório."""
+    from worker import __main__ as comando
+    sem_permissao = tmp_path / "trancado"
+    sem_permissao.mkdir()
+    sem_permissao.chmod(0o500)
+    try:
+        chamadas = []
+        monkeypatch.setattr(config, "carregar", lambda: Config(
+            supabase_url="x", service_role_key="y", dir_trabalho=sem_permissao,
+            caminho_modelo=gguf_falso))
+        monkeypatch.setattr(pipeline, "drenar_uma_vez",
+                            lambda *a, **k: chamadas.append(1) or (0, 0))
+        assert comando.principal([]) == 2
+        assert chamadas == []
+        assert "diretório de trabalho" in capsys.readouterr().err
+    finally:
+        sem_permissao.chmod(0o700)   # senão o tmp_path não é apagável
+
+
+def test_comando_cria_o_dir_de_trabalho_quando_ele_ainda_nao_existe(cfg, gguf_falso, tmp_path,
+                                                                    monkeypatch):
+    """O outro lado: na primeira execução o diretório não existe, e isso não é erro."""
+    from worker import __main__ as comando
+    novo = tmp_path / "ainda-nao-existe" / "trabalho"
+    monkeypatch.setattr(config, "carregar", lambda: Config(
+        supabase_url="x", service_role_key="y", dir_trabalho=novo, caminho_modelo=gguf_falso))
+    monkeypatch.setattr(db, "cliente", lambda cfg: "cliente-falso")
+    monkeypatch.setattr(pipeline, "drenar_uma_vez", lambda *a, **k: (0, 0))
+    assert comando.principal([]) == 0
+    assert novo.is_dir()
+    assert list(novo.iterdir()) == []   # a sonda foi apagada
 
 
 def test_comando_carrega_o_modelo_antes_de_tocar_na_fila(cfg, gguf_falso, monkeypatch):
