@@ -50,6 +50,12 @@ _PONTES_DA_PORCAO = {"de", "a", "para", "pra", "por",
 # porque "mais ou menos" e "em torno de" só existem inteiras.
 _LOCUCOES_DE_APROXIMACAO = (("mais", "ou", "menos"), ("em", "torno", "de"),
                             ("cerca", "de"), ("perto", "de"))
+# Grandeza que uma receita nunca usa para contar o próprio rendimento: ninguém rende em horas nem
+# serve em graus. Por isso esta lista é o oposto da dos hedges — curta, fechada e estável, sem
+# caso legítimo do outro lado. Sem ela, "Serve em torno de 180 graus" põe "Serve: 180" na tela.
+# Plural tolerado por `_mesma_palavra`, então basta o singular.
+_GRANDEZAS_QUE_NAO_SAO_PORCAO = {"minuto", "hora", "dia", "semana", "mes", "ano",
+                                 "grau", "vez", "segundo"}
 
 EXCECAO_DA_UNIDADE = "unidade"  # o prompt manda sintetizar "meio limão" como unit="unidade"
 ARTIGOS = {"um", "uma"}
@@ -327,6 +333,25 @@ def _comprimento_da_locucao(tokens: list[tuple[str, float | None, str]], j: int,
     return 0
 
 
+def _conta_grandeza(tokens: list[tuple[str, float | None, str]], i: int) -> bool:
+    """O número em `i` está contando tempo, temperatura ou frequência?
+
+    Olha o substantivo **colado** no número à direita, pulando só outro numeral e a conjunção
+    "e" ("entre 10 e 15 minutos" — a grandeza rege os dois números). É a mesma forma da regra de
+    porção, que já olhava o substantivo seguinte; só diz agora o que ele não pode ser.
+
+    Colado importa, e aqui ele corta para o outro lado: se a caminhada pulasse ponte, "Serve 4
+    por dia" perderia o `servings` — ali o "dia" não é o que o 4 conta. Em "Porção para 2 dias" é,
+    e essa continua reprovando porque a grandeza está colada no número.
+    """
+    j = i + 1
+    while j < len(tokens) and (tokens[j][0] == "n" or tokens[j][2] == "e"):
+        j += 1
+    return j < len(tokens) and any(
+        _mesma_palavra(tokens[j][2], g) for g in _GRANDEZAS_QUE_NAO_SAO_PORCAO
+    )
+
+
 def _vizinhos_da_porcao(tokens: list[tuple[str, float | None, str]], i: int) -> list[int]:
     """Posições onde uma palavra de porção ainda rege o número que está em `i`: coladas nele, ou
     do outro lado de uma sequência de pontes ("serve DE 4", "rende CERCA DE 30", "rende MAIS OU
@@ -379,7 +404,7 @@ def servings_declarado(servings: int | None, fonte: str | None) -> bool:
     tokens = _classificar(fonte, artigo_conta=True)
     porcoes = {i for i, t in enumerate(tokens) if t[2] in _PALAVRAS_DE_PORCAO}
     return any(
-        porcoes & set(_vizinhos_da_porcao(tokens, i))
+        porcoes & set(_vizinhos_da_porcao(tokens, i)) and not _conta_grandeza(tokens, i)
         for i, t in enumerate(tokens)
         if t[0] == "n" and mesmo_numero(t[1], servings)
     )

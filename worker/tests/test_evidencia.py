@@ -396,11 +396,45 @@ def test_numero_perto_do_verbo_de_porcao_mas_que_ele_nao_rege_reprova(servings, 
     # seguidas entre o verbo e o número.
     (20, "Rende mais ou menos umas 20 bolinhas."),
     (15, "Rende em torno de umas 15 bolinhas."),
+    # "bolinhas", não "porções": com palavra de porção à direita o teste passaria mesmo sem a
+    # locução valer como ponte, e o mutante que remove "perto de" sobreviveria.
+    (8, "Rende perto de 8 bolinhas."),
 ])
 def test_hedge_entre_o_verbo_de_rendimento_e_o_numero_nao_desfaz_a_regencia(servings, fonte):
     """"Rende umas 20 bolinhas" é a forma dominante de rendimento contado em receita brasileira
     de doce, e a regência estrita a reprovava: o hedge quebrava a ponte pela esquerda e, pela
     direita, "bolinhas" não é palavra de porção. Locução conta como uma ponte só."""
+    assert evidencia.servings_declarado(servings, fonte)
+
+
+@pytest.mark.parametrize("servings,fonte", [
+    (3, "Serve umas 3 horas depois."), (2, "Serve quase 2 dias depois."),
+    (40, "Serve. Cerca de 40 minutos no forno."), (180, "Serve em torno de 180 graus."),
+    (200, "Serve. Aproximadamente 200 graus."), (3, "Rende por umas 3 horas."),
+    (2, "Serve umas 2 vezes."), (2, "Serve por 2 dias."), (180, "Serve a 180 graus."),
+    (20, "Rende em torno de 20 minutos de forno."), (12, "Rende cerca de 12 horas na geladeira."),
+    (2, "Porção para 2 dias."), (3, "Rende umas 3 semanas no congelador."),
+    (4, "Serve umas 4 vezes por semana."), (10, "Rende entre 10 e 15 minutos de descanso."),
+    (5, "Serve. Perto de 5 minutos no micro-ondas."),
+])
+def test_numero_que_conta_tempo_ou_temperatura_nao_declara_porcao(servings, fonte):
+    """Sem esta regra, "Serve em torno de 180 graus" põe **"Serve: 180"** na tela — invenção pura
+    chegando ao produto. Nenhuma receita conta o próprio rendimento em hora nem em grau, então a
+    lista é curta, fechada e não tem caso legítimo do outro lado."""
+    assert not evidencia.servings_declarado(servings, fonte)
+
+
+@pytest.mark.parametrize("servings,fonte", [
+    (4, "Serve 4 por dia."),                       # o "dia" não é o que o 4 conta
+    (20, "Rende 20 unidades por semana."),
+    (12, "Rende 12 cookies em 30 minutos."),
+    (20, "Rende 20 colheres de brigadeiro."),      # unidade de medida PODE ser o contado
+    (12, "Rende 12 copos de suco."),
+])
+def test_grandeza_longe_do_numero_nao_tira_a_porcao_declarada(servings, fonte):
+    """A grandeza só desqualifica colada no número. Pular ponte na caminhada custaria "Serve 4 por
+    dia", e pôr unidade de medida na lista custaria "rende 20 colheres de brigadeiro" — que é
+    rendimento contado de verdade. É isso que separa hora e grau de colher e grama."""
     assert evidencia.servings_declarado(servings, fonte)
 
 
