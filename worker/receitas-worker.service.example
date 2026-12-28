@@ -1,0 +1,36 @@
+# Para quem quiser que o worker suba junto com a máquina. É OPCIONAL: o jeito normal de
+# usar é rodar `python -m worker` à mão quando houver link para importar.
+#
+#   cp worker/receitas-worker.service.example ~/.config/systemd/user/receitas-worker.service
+#   # troque os dois caminhos abaixo pelo diretório de verdade do repositório
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now receitas-worker
+#   journalctl --user -u receitas-worker -f     # o log da passada, ao vivo
+#
+# Serviço de USUÁRIO (--user), não de sistema: o worker lê o `.env.worker` do repositório,
+# escreve em ~/.cache e existe para a dona da máquina, não para a máquina.
+
+[Unit]
+Description=Worker de importacao de receitas (drena a fila de links)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/app-receitas
+ExecStart=%h/app-receitas/worker/.venv/bin/python -m worker --watch
+
+# systemd NAO herda o ambiente do seu shell. Sem esta linha, RECEITAS_MODELO_GGUF chega
+# indefinido e o comando sai com erro em vez de rodar — que e o desenho, nao um defeito:
+# ele prefere nao tocar na fila a extrair pela API paga sem ninguem ter pedido.
+EnvironmentFile=%h/app-receitas/.env.worker
+
+Restart=on-failure
+RestartSec=60
+
+# Importar e lote, nao interativo: a extracao ocupa todos os nucleos por volta de um
+# minuto por receita, e sem isto o navegador dela engasga enquanto a fila drena.
+Nice=10
+
+[Install]
+WantedBy=default.target

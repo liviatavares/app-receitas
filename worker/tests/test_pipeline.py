@@ -1,0 +1,593 @@
+"""O laço: o circuito de uma linha da fila, as tentativas, a limpeza e o comando.
+
+O que é falso aqui são só as três etapas que não cabem num teste: o `yt-dlp`, o Whisper e o
+modelo de 4B. Tudo o mais é de verdade — o banco é o Postgres local, e a extração chamada é
+a `extracao.extrair`, com um cliente de LLM falso no lugar do modelo, de modo que o filtro de
+etiquetas, o guarda da evidência e a contagem de imagens não lidas rodam como em produção.
+
+Dois fakes precisam poder falhar, e é por isso que não são mocks vazios:
+- `baixar` escreve arquivo DE VERDADE sob `cfg.dir_trabalho`. Sem isso, "o diretório está
+  vazio" não distingue "o `finally` apagou" de "nunca houve nada ali", e os dois testes de
+  artefato passariam com o `try/finally` inteiro deletado.
+- `cfg` destes testes vem da fixture, com `dir_trabalho=tmp_path`. Uma constante de módulo
+  apontaria para `~/.cache` e o teste olharia o diretório errado.
+"""
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
+
+import pydantic
+import pytest
+
+from conftest import linha_de, linha_recipes, nomes_dos_ingredientes
+from worker import config, db, extracao, gravacao, midia, pipeline, transcricao
+from worker.config import Config
+from worker.extracao import IngredienteExtraido, ReceitaExtraida
+
+URL = "https://www.tiktok.com/@c/video/1"
+# A fonte do caminho feliz. O guarda da evidência compara o `raw_text` com ela, então os
+# valores da receita falsa abaixo têm de estar escritos aqui — como numa transcrição real.
+FONTE = "bate os ovos e põe 200 g de queijo ralado. leva à frigideira até dourar."
+LEGENDA = "omelete rápida de queijo"
+ETIQUETAS_DO_SEED = ["almoço", "café da manhã", "comfort", "janta", "lanche", "rápida", "saudável"]
+
+
+# --- os valores que os fakes devolvem ---
+
+def resultado(texto=FONTE, idioma="pt", probabilidade=0.99):
+    return transcricao.Resultado(texto, idioma, probabilidade)
+
+
+@dataclass
+class _Video:
+    legenda: str | None = LEGENDA
+
+
+@dataclass
+class _Slideshow:
+    quantidade: int
+    legenda: str | None = LEGENDA
+
+
+def video_de(*, legenda=LEGENDA):
+    return _Video(legenda)
+
+
+def slideshow_de(quantidade, *, legenda=LEGENDA):
+    return _Slideshow(quantidade, legenda)
+
+
+def receita_padrao():
+    return ReceitaExtraida(
+        receita_encontrada=True,
+        title="Omelete de queijo",
+        instructions="Bata os ovos e leve à frigideira.",
+        ingredients=[
+            IngredienteExtraido(canonical_name="ovos"),
+            IngredienteExtraido(canonical_name="queijo", quantity=200, unit="g",
+                                raw_text="200 g de queijo"),
+        ],
+        tags=["almoço"],
+    )
+
+
+def erro_de_schema():
+    """Um `ValidationError` de verdade, do mesmo jeito que o adaptador local o levanta:
+    `servings: int | None` contra uma resposta "4 a 6" (achado M12 da revisão da Task 4)."""
+    try:
+        ReceitaExtraida.model_validate({"receita_encontrada": True, "servings": "4 a 6"})
+    except pydantic.ValidationError as e:
+        return e
+    raise AssertionError("o schema aceitou '4 a 6' — este teste perdeu o sentido")
+
+
+def erro_de_cobranca():
+    """O 400 de saldo insuficiente, como a API o devolve. Duck-typing do `status_code`
+    para não depender da hierarquia de exceções do SDK."""
+    erro = RuntimeError("Your credit balance is too low to access the Anthropic API")
+    erro.status_code = 400
+    return erro
+
+
+# --- os fakes ---
+
+class _ClienteFalso:
+    """A superfície que `extracao.extrair` usa de um cliente: `messages.parse`."""
+
+    def __init__(self, resposta, *, le_imagens=True):
+        self._resposta = resposta
+        self.le_imagens = le_imagens
+        self.chamadas = 0
+        self.pedido = None
+        self.messages = self
+
+    def parse(self, **kwargs):
+        self.chamadas += 1
+        self.pedido = kwargs
+        imagens = sum(1 for b in kwargs["messages"][0]["content"] if b["type"] == "image")
+        # O adaptador local conta as imagens que jogou fora; o cliente da Anthropic as lê.
+        return SimpleNamespace(parsed_output=self._resposta.model_copy(deep=True),
+                               imagens_ignoradas=0 if self.le_imagens else imagens)
+
+
+class EtapasFalsas:
+    """As três etapas caras e o registro do que chegou em cada uma.
+
+    `midia`, `transcricao` e `extracao` guardam o que devolver — ou a exceção a levantar.
+    """
+
+    def __init__(self):
+        self.midia = video_de()
+        self.transcricao = resultado()
+        self.extracao = receita_padrao()
+        self.le_imagens = True
+        self.baixou = False
+        self.transcreveu = False
+        self.extraiu = False
+        self.extraiu_com_imagens = 0
+        self.texto_enviado = None
+        self.legenda_enviada = None
+        self.idioma_enviado = None
+        self.etiquetas_enviadas = None
+        self.artefatos = []
+        self.artefatos_existiam = False
+        self.cliente = None
+
+    # -- yt-dlp
+    def baixar(self, url, destino, cfg):
+        self.baixou = True
+        if isinstance(self.midia, Exception):
+            raise self.midia
+        if isinstance(self.midia, _Slideshow):
+            self.artefatos = [destino / f"{i}.jpg" for i in range(self.midia.quantidade)]
+            for caminho in self.artefatos:
+                caminho.write_bytes(b"\xff\xd8arquivo de verdade")
+            self.artefatos_existiam = all(c.exists() for c in self.artefatos)
+            return midia.Slideshow(list(self.artefatos), self.midia.legenda)
+        audio = destino / "audio.wav"
+        audio.write_bytes(b"RIFFarquivo de verdade")
+        self.artefatos = [audio]
+        self.artefatos_existiam = audio.exists()
+        return midia.Video(audio, self.midia.legenda, 42.0)
+
+    # -- Whisper
+    def transcrever(self, caminho_audio):
+        self.transcreveu = True
+        if isinstance(self.transcricao, Exception):
+            raise self.transcricao
+        return self.transcricao
+
+    # -- o LLM (a extração de verdade, com o modelo falso)
+    def extrair(self, **kwargs):
+        self.extraiu = True
+        self.texto_enviado = kwargs["texto"]
+        self.legenda_enviada = kwargs["legenda"]
+        self.idioma_enviado = kwargs["idioma"]
+        self.etiquetas_enviadas = list(kwargs["etiquetas"])
+        self.extraiu_com_imagens = len(kwargs["imagens"] or [])
+        if isinstance(self.extracao, Exception):
+            raise self.extracao
+        self.cliente = _ClienteFalso(self.extracao, le_imagens=self.le_imagens)
+        return extracao.extrair(**{**kwargs, "cliente": self.cliente})
+
+    @property
+    def chamou_llm(self):
+        """O modelo em si, não a etapa: `extrair` pode ser chamada e devolver vazio sem
+        chegar ao modelo (carrossel sem legenda com modelo só de texto)."""
+        return self.cliente is not None and self.cliente.chamadas > 0
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    """`dir_trabalho` é o `tmp_path` do teste: é o que faz a asserção de artefato olhar o
+    diretório onde o worker de fato escreve."""
+    return Config(supabase_url="http://127.0.0.1:54321", service_role_key="irrelevante",
+                  dir_trabalho=tmp_path)
+
+
+@pytest.fixture
+def etapas_falsas(monkeypatch):
+    """Substitui as etapas padrão do módulo: assim nenhum teste alcança a rede por esquecer
+    de passar o fake."""
+    etapas = EtapasFalsas()
+    monkeypatch.setattr(pipeline, "ETAPAS_PADRAO", pipeline.Etapas(
+        baixar=etapas.baixar, transcrever=etapas.transcrever, extrair=etapas.extrair))
+    return etapas
+
+
+# --- o circuito de uma linha ---
+
+def test_circuito_completo_de_um_video(cli, fila, cfg, etapas_falsas):
+    fila(URL)
+    processadas, falhadas = pipeline.drenar_uma_vez(cli, cfg)
+    assert (processadas, falhadas) == (1, 0)
+    assert linha_de(cli, _id_da_fila(cli, URL))["status"] == "done"
+    r = linha_recipes(cli, URL)
+    assert r["title"] == "Omelete de queijo" and r["status"] == "complete"
+    assert r["raw_transcript"] == FONTE and r["caption"] == LEGENDA
+    assert nomes_dos_ingredientes(cli, r["id"]) == ["ovos", "queijo"]
+
+
+def test_slideshow_vai_pelo_ramo_das_imagens(cli, fila, cfg, etapas_falsas):
+    """Carrossel não tem áudio: transcrever um slideshow é pedir ao Whisper um arquivo que
+    não existe."""
+    etapas_falsas.midia = slideshow_de(3)
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    assert etapas_falsas.transcreveu is False
+    assert etapas_falsas.extraiu_com_imagens == 3
+
+
+def test_transcricao_inutil_sem_legenda_nao_chama_o_llm(cli, fila, cfg, etapas_falsas):
+    etapas_falsas.transcricao = resultado(texto="♪♪♪", idioma="pt")
+    etapas_falsas.midia = video_de(legenda=None)
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    assert etapas_falsas.extraiu is False and etapas_falsas.chamou_llm is False
+    r = linha_recipes(cli, URL)
+    assert r["status"] == "incomplete" and r["source_url"] == URL
+    assert linha_de(cli, _id_da_fila(cli, URL))["status"] == "done"
+
+
+def test_transcricao_inutil_guarda_a_transcricao_para_ela_ver(cli, fila, cfg, etapas_falsas):
+    """A tela só oferece colar a legenda depois de mostrar o que saiu do áudio. Jogar a
+    transcrição ruim fora deixaria a dona sem saber por que a receita veio vazia."""
+    etapas_falsas.transcricao = resultado(texto="♪♪♪", idioma="pt")
+    etapas_falsas.midia = video_de(legenda=None)
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    assert linha_recipes(cli, URL)["raw_transcript"] == "♪♪♪"
+
+
+def test_transcricao_inutil_com_legenda_extrai_da_legenda(cli, fila, cfg, etapas_falsas):
+    """Vídeo em espanhol ou só com música ainda pode trazer a receita escrita na legenda.
+    Descartar a legenda junto com o áudio joga fora a única fonte que restou (spec 5.3)."""
+    etapas_falsas.transcricao = resultado(texto="♪♪♪", idioma="pt")
+    etapas_falsas.midia = video_de(legenda="200g de frango, 1 xicara de arroz")
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    assert etapas_falsas.chamou_llm is True
+    assert etapas_falsas.texto_enviado is None          # a transcrição ruim não vai junto
+    assert "200g de frango" in etapas_falsas.legenda_enviada
+
+
+def test_audio_estrangeiro_nao_vira_portugues_plausivel(cli, fila, cfg, etapas_falsas):
+    """`transcricao.util` reprova o que não é português; o laço tem de obedecer, senão a
+    receita nasce traduzida por chute."""
+    etapas_falsas.transcricao = resultado(texto="pon media taza de arroz", idioma="es")
+    etapas_falsas.midia = video_de(legenda="200g de frango")
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    assert etapas_falsas.texto_enviado is None
+
+
+# --- as tentativas ---
+
+def test_falha_permanente_cria_a_receita_para_ela_colar(cli, fila, cfg, etapas_falsas):
+    etapas_falsas.midia = midia.FalhaDownload("perfil privado", permanente=True)
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    linha = linha_de(cli, _id_da_fila(cli, URL))
+    assert linha["status"] == "failed" and linha["error"] == "perfil privado"
+    assert linha["attempts"] == 0          # falha permanente não gasta tentativa
+    assert linha_recipes(cli, URL)["status"] == "failed"
+
+
+def test_falha_transitoria_volta_para_a_fila_ate_o_teto(cli, fila, cfg, etapas_falsas):
+    etapas_falsas.midia = midia.FalhaDownload("timeout", permanente=False)
+    fila(URL)
+    for _ in range(3):
+        pipeline.drenar_uma_vez(cli, cfg)
+    linha = linha_de(cli, _id_da_fila(cli, URL))
+    assert linha["attempts"] == 3 and linha["status"] == "failed"
+
+
+def test_falha_transitoria_gasta_uma_tentativa_por_passada(cli, fila, cfg, etapas_falsas):
+    """Uma passada toca cada linha no máximo uma vez. Sem isso a linha devolvida para
+    `pending` seria reivindicada de novo na mesma passada e as três tentativas iriam embora
+    num `drenar_uma_vez` só."""
+    etapas_falsas.midia = midia.FalhaDownload("timeout", permanente=False)
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    linha = linha_de(cli, _id_da_fila(cli, URL))
+    assert linha["attempts"] == 1 and linha["status"] == "pending"
+
+
+def test_teto_esgotado_tambem_cria_a_receita_para_ela_colar(cli, fila, cfg, etapas_falsas):
+    """Linha que morreu de tanto tentar precisa da mesma porta de saída da que morreu de
+    uma vez: a receita existe para a dona colar a transcrição à mão."""
+    etapas_falsas.midia = midia.FalhaDownload("timeout", permanente=False)
+    fila(URL)
+    for _ in range(3):
+        pipeline.drenar_uma_vez(cli, cfg)
+    assert linha_recipes(cli, URL)["status"] == "failed"
+
+
+def test_erro_de_schema_fecha_na_primeira_passada(cli, fila, cfg, etapas_falsas):
+    """`servings: int | None` contra "4 a 6" dá o mesmo erro toda vez: tentar de novo é
+    jogar fora download e CPU (achado M12)."""
+    etapas_falsas.extracao = erro_de_schema()
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    linha = linha_de(cli, _id_da_fila(cli, URL))
+    assert linha["status"] == "failed" and linha["attempts"] == 0
+
+
+def test_erro_de_runtime_volta_para_a_fila(cli, fila, cfg, etapas_falsas):
+    """O outro lado da classificação: rede, I/O e runtime do modelo melhoram na segunda."""
+    etapas_falsas.extracao = RuntimeError("extração falhou")
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    linha = linha_de(cli, _id_da_fila(cli, URL))
+    assert linha["status"] == "pending" and linha["attempts"] == 1
+
+
+def test_erro_de_cobranca_nao_gasta_as_tres_tentativas(cli, fila, cfg, etapas_falsas):
+    """Saldo insuficiente e credencial inválida nunca melhoram na segunda tentativa; cair no
+    ramo transitório custaria três downloads e três transcrições por link."""
+    etapas_falsas.extracao = erro_de_cobranca()
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    linha = linha_de(cli, _id_da_fila(cli, URL))
+    assert linha["status"] == "failed" and linha["attempts"] == 0
+
+
+# --- os artefatos ---
+
+def test_artefatos_sao_apagados_no_fim(cli, fila, cfg, etapas_falsas, tmp_path):
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    assert etapas_falsas.artefatos_existiam is True   # havia o que apagar
+    assert [c for c in etapas_falsas.artefatos if c.exists()] == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_artefatos_sao_apagados_tambem_quando_falha(cli, fila, cfg, etapas_falsas, tmp_path):
+    etapas_falsas.extracao = RuntimeError("extração falhou")
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    assert etapas_falsas.artefatos_existiam is True
+    assert [c for c in etapas_falsas.artefatos if c.exists()] == []
+    assert list(tmp_path.iterdir()) == []
+
+
+# --- a segunda fila, e a fila vazia ---
+
+def test_transcricao_colada_e_extraida_sem_baixar_nada(cli, receita_curada, cfg, etapas_falsas):
+    from conftest import AGORA
+    receita_curada(status="pending", raw_transcript="bate os ovos", transcript_pasted_at=AGORA)
+    processadas, falhadas = pipeline.drenar_uma_vez(cli, cfg)
+    assert (processadas, falhadas) == (1, 0)
+    assert etapas_falsas.baixou is False and etapas_falsas.chamou_llm is True
+    assert etapas_falsas.texto_enviado == "bate os ovos"
+
+
+def test_transcricao_colada_que_falha_sai_de_processing(cli, receita_curada, cfg, etapas_falsas):
+    """Receita presa em `processing` não é reivindicável de novo: ela nunca mais seria
+    processada e a tela mostraria um estado que não anda."""
+    from conftest import AGORA
+    receita_curada(status="pending", raw_transcript="bate os ovos", transcript_pasted_at=AGORA)
+    etapas_falsas.extracao = RuntimeError("extração falhou")
+    pipeline.drenar_uma_vez(cli, cfg)
+    assert linha_recipes(cli, "https://tiktok.com/@c/video/1")["status"] != "processing"
+
+
+def test_fila_vazia_nao_faz_nada_e_nao_quebra(cli, cfg):
+    assert pipeline.drenar_uma_vez(cli, cfg) == (0, 0)
+
+
+def test_as_duas_filas_sao_drenadas_na_mesma_passada(cli, fila, receita_curada, cfg, etapas_falsas):
+    from conftest import AGORA
+    fila(URL)
+    receita_curada(source_url="https://www.tiktok.com/@c/video/9", status="pending",
+                   raw_transcript="bate os ovos", transcript_pasted_at=AGORA)
+    assert pipeline.drenar_uma_vez(cli, cfg) == (2, 0)
+
+
+# --- os dois argumentos de `extrair` que o plano não montava ---
+
+def test_etiquetas_vem_do_banco_e_sao_lidas_uma_vez_por_passada(cli, fila, cfg, etapas_falsas,
+                                                                monkeypatch):
+    """O conjunto é fechado e mora no banco: lista vazia ou fixa no código descartaria 100%
+    das etiquetas (a dona filtra por "almoço" e não acha nada). E são 7 linhas que não mudam
+    durante a passada — consultar por item é desperdício."""
+    leituras = []
+    real = pipeline.etiquetas_do_banco
+    monkeypatch.setattr(pipeline, "etiquetas_do_banco",
+                        lambda c: leituras.append(1) or real(c))
+    fila(URL)
+    fila("https://www.tiktok.com/@c/video/2")
+    pipeline.drenar_uma_vez(cli, cfg)
+    assert sorted(etapas_falsas.etiquetas_enviadas) == ETIQUETAS_DO_SEED
+    assert len(leituras) == 1
+
+
+def test_etiqueta_extraida_chega_na_receita(cli, fila, cfg, etapas_falsas):
+    """A outra ponta do conjunto fechado: sem a leitura, `extrair` filtraria "almoço" fora
+    e `recipe_tags` nasceria vazia."""
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    from conftest import etiquetas_de
+    assert etiquetas_de(cli, linha_recipes(cli, URL)["id"]) == ["almoço"]
+
+
+def test_idioma_detectado_chega_na_extracao(cli, fila, cfg, etapas_falsas):
+    """Entra no pedido como "extraia nesse idioma, sem traduzir". `None` aqui é perder a
+    instrução quando o Whisper já sabia a resposta."""
+    etapas_falsas.transcricao = resultado(texto=FONTE, idioma="pt")
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    assert etapas_falsas.idioma_enviado == "pt"
+
+
+# --- o que o guarda zerou, e o que o modelo dissera ---
+
+FONTE_INVENTADA = "põe um leite de coco, uns duzentos ml, e mistura bem."
+
+
+def receita_inventada():
+    """As invenções medidas na Task 4b, contra `FONTE_INVENTADA`, uma por tipo de registro
+    do guarda: a unidade que a fonte não diz ("litro"), o ingrediente inteiro que não está
+    na fonte (o frango, que perde quantidade e unidade) e a porção que saiu do nada."""
+    return ReceitaExtraida(
+        receita_encontrada=True, title="Leite de coco", servings=4,
+        instructions="Mistura tudo.",
+        ingredients=[
+            IngredienteExtraido(canonical_name="leite de coco", quantity=1,
+                                unit="litro", raw_text="um leite de coco"),
+            IngredienteExtraido(canonical_name="frango", quantity=500, unit="g",
+                                raw_text="500 g de frango"),
+        ],
+        tags=[],
+    )
+
+
+def test_log_registra_o_que_o_guarda_zerou(cli, fila, cfg, etapas_falsas, caplog):
+    """O limiar do guarda foi calibrado contra fonte sintética; este log é o único
+    instrumento que vai dar a taxa real de null falso quando a fila de verdade rodar."""
+    etapas_falsas.extracao = receita_inventada()
+    etapas_falsas.transcricao = resultado(texto=FONTE_INVENTADA)
+    fila(URL)
+    with caplog.at_level(logging.INFO, logger="worker"):
+        pipeline.drenar_uma_vez(cli, cfg)
+    assert URL in caplog.text
+    assert "quantidades zeradas: frango" in caplog.text
+    assert "unidades zeradas: leite de coco" in caplog.text
+    assert "porção zerada: sim" in caplog.text
+
+
+def test_log_traz_o_que_o_modelo_dissera_antes_do_guarda(cli, fila, cfg, etapas_falsas, caplog):
+    """Medir a receita degradada achando que se mede o modelo foi o defeito que a Task 4c
+    pegou: depois do guarda a quantidade é `None` e não explica null nenhum."""
+    etapas_falsas.extracao = receita_inventada()
+    etapas_falsas.transcricao = resultado(texto=FONTE_INVENTADA)
+    fila(URL)
+    with caplog.at_level(logging.INFO, logger="worker"):
+        pipeline.drenar_uma_vez(cli, cfg)
+    assert "unit=litro" in caplog.text          # a receita degradada diria unit=None
+    assert "quantity=500.0" in caplog.text
+    assert "servings=4" in caplog.text
+
+
+def test_quantidade_zerada_nao_impede_complete(cli, fila, cfg, etapas_falsas):
+    """Guarda funcionando é o caminho feliz: `complete` quer um ingrediente e um modo de
+    preparo, não quantidade em toda linha (ruling F1 da Task 5)."""
+    etapas_falsas.extracao = receita_inventada()
+    etapas_falsas.transcricao = resultado(texto=FONTE_INVENTADA)
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    r = linha_recipes(cli, URL)
+    assert r["status"] == "complete" and r["servings"] is None
+    from conftest import ingrediente
+    assert ingrediente(cli, r["id"], "frango")["quantity"] is None
+
+
+def test_imagens_nao_lidas_aparecem_no_log(cli, fila, cfg, etapas_falsas, caplog):
+    """Carrossel lido por modelo só de texto vem magro, e ela precisa saber por quê."""
+    etapas_falsas.midia = slideshow_de(3, legenda="200g de frango, 1 xicara de arroz")
+    etapas_falsas.le_imagens = False
+    fila(URL)
+    with caplog.at_level(logging.INFO, logger="worker"):
+        pipeline.drenar_uma_vez(cli, cfg)
+    assert "imagens não lidas: 3" in caplog.text
+    assert "3 imagens chegaram e o modelo não as leu" in caplog.text
+
+
+# --- o comando ---
+
+def test_comando_sem_modelo_nao_encosta_na_fila(cli, fila, cfg, monkeypatch, capsys):
+    """Sem `RECEITAS_MODELO_GGUF` o worker cairia na API paga, sem saldo, depois de baixar e
+    transcrever cada vídeo: a fila inteira viraria `failed` depois de horas de trabalho."""
+    from worker import __main__ as comando
+    chamadas = []
+    monkeypatch.setattr(config, "carregar", lambda: cfg)
+    monkeypatch.setattr(pipeline, "drenar_uma_vez", lambda *a, **k: chamadas.append(1) or (0, 0))
+    fila(URL)
+    assert comando.principal([]) != 0
+    assert chamadas == []
+    linha = linha_de(cli, _id_da_fila(cli, URL))
+    assert linha["status"] == "pending" and linha["attempts"] == 0
+    assert "RECEITAS_MODELO_GGUF" in capsys.readouterr().err
+
+
+def test_comando_reclama_do_gguf_que_nao_esta_no_disco(cfg, monkeypatch, capsys):
+    """Variável definida não é arquivo existente: caminho errado no `.env.worker` daria o
+    mesmo desastre silencioso."""
+    from worker import __main__ as comando
+    monkeypatch.setattr(config, "carregar",
+                        lambda: _com_modelo(cfg, Path("/nao/existe/modelo.gguf")))
+    assert comando.principal([]) != 0
+    assert "modelo.gguf" in capsys.readouterr().err
+
+
+def test_comando_com_modelo_no_disco_drena_a_fila(cfg, tmp_path, monkeypatch, capsys):
+    gguf = tmp_path / "modelo.gguf"
+    gguf.write_bytes(b"gguf")
+    from worker import __main__ as comando
+    chamadas = []
+    monkeypatch.setattr(config, "carregar", lambda: _com_modelo(cfg, gguf))
+    monkeypatch.setattr(db, "cliente", lambda cfg: "cliente-falso")
+    monkeypatch.setattr(pipeline, "drenar_uma_vez", lambda *a, **k: chamadas.append(k) or (1, 0))
+    assert comando.principal([]) == 0
+    assert len(chamadas) == 1
+    # A passada avulsa responde alguma coisa: com a fila vazia o log fica mudo.
+    assert "1 processada(s)" in capsys.readouterr().out
+
+
+def test_comando_usa_o_modelo_local_e_nao_a_api(cfg, tmp_path, monkeypatch):
+    """O cliente que chega em `extrair` é o do `.gguf`. Deixar `cliente=None` faria
+    `extrair` montar o cliente da Anthropic por padrão — o silêncio que leva à API paga."""
+    from worker import modelo_local
+    from worker import __main__ as comando
+    gguf = tmp_path / "modelo.gguf"
+    gguf.write_bytes(b"gguf")
+    chamadas = []
+    monkeypatch.setattr(config, "carregar", lambda: _com_modelo(cfg, gguf))
+    monkeypatch.setattr(db, "cliente", lambda cfg: "cliente-falso")
+    monkeypatch.setattr(pipeline, "drenar_uma_vez", lambda *a, **k: chamadas.append(k) or (1, 0))
+    comando.principal([])
+    assert isinstance(chamadas[0]["cliente"], modelo_local.ClienteLocal)
+
+
+def test_comando_nao_afoga_o_log_em_linhas_de_http(cfg, tmp_path, monkeypatch):
+    """O supabase-py registra uma linha INFO por requisição HTTP, dezenas por receita. Sem
+    calar o httpx, o log do guarda — o instrumento que vai dar a taxa de null falso — some
+    no meio delas."""
+    gguf = tmp_path / "modelo.gguf"
+    gguf.write_bytes(b"gguf")
+    from worker import __main__ as comando
+    monkeypatch.setattr(config, "carregar", lambda: _com_modelo(cfg, gguf))
+    monkeypatch.setattr(db, "cliente", lambda cfg: "cliente-falso")
+    monkeypatch.setattr(pipeline, "drenar_uma_vez", lambda *a, **k: (0, 0))
+    logging.getLogger("httpx").setLevel(logging.NOTSET)
+    comando.principal([])
+    assert logging.getLogger("httpx").level == logging.WARNING
+
+
+def test_comando_em_watch_repete_e_espera_o_intervalo(cfg, tmp_path, monkeypatch):
+    gguf = tmp_path / "modelo.gguf"
+    gguf.write_bytes(b"gguf")
+    from worker import __main__ as comando
+    passadas, esperas = [], []
+
+    def dormir(s):
+        esperas.append(s)
+        if len(esperas) == 2:
+            raise KeyboardInterrupt
+    monkeypatch.setattr(config, "carregar", lambda: _com_modelo(cfg, gguf))
+    monkeypatch.setattr(db, "cliente", lambda cfg: "cliente-falso")
+    monkeypatch.setattr(pipeline, "drenar_uma_vez", lambda *a, **k: passadas.append(1) or (0, 0))
+    assert comando.principal(["--watch"], dormir=dormir) == 0
+    assert len(passadas) == 2 and esperas == [cfg.intervalo_s, cfg.intervalo_s]
+
+
+# --- ajudantes ---
+
+def _id_da_fila(cli, url):
+    return cli.table("import_queue").select("id").eq("url", url).single().execute().data["id"]
+
+
+def _com_modelo(cfg, caminho):
+    return Config(supabase_url=cfg.supabase_url, service_role_key=cfg.service_role_key,
+                  dir_trabalho=cfg.dir_trabalho, caminho_modelo=caminho)
