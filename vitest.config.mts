@@ -17,6 +17,8 @@ export default defineConfig({
     testTimeout: 20_000,
     hookTimeout: 20_000,
     setupFiles: ["./tests/setup-env.ts"],
+    // Copia o que a limpeza vai apagar, uma vez por rodada, antes do primeiro teste.
+    globalSetup: ["./tests/global-setup.ts"],
     // Todos os testes compartilham o mesmo banco; arquivos em paralelo se pisariam.
     fileParallelism: false,
   },

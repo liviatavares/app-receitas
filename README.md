@@ -601,6 +601,15 @@ que veio do seed das migrations (os 9 básicos presumidos e as etiquetas).
 O contrato é só esse: cada teste começa de um estado conhecido. Os testes
 rodam em série, porque compartilham o mesmo banco.
 
+**O banco dos testes é o banco de uso.** `.env.test` e `.env.worker` apontam os dois para
+`127.0.0.1:54321`: o stack local é um só. Em 28/12/2026 isso custou dez links enfileirados e a
+despensa inteira — bastou um `npx vitest run`. Por isso a suíte agora grava, **uma vez por
+rodada, antes do primeiro teste**, uma cópia de tudo que a limpeza vai apagar
+(`tests/helpers/salvaguarda.ts`, chamada de `tests/global-setup.ts`). O arquivo sai em
+`tests/.backup-banco/<data>.json`, fora do git, e o caminho aparece no começo da rodada. Isso
+**não** impede o apagamento: proteção que depende de alguém lembrar não protege. Torna o
+apagamento reversível.
+
 `seedCenario()` monta o cenário de receitas que **todos** os testes do
 projeto usam — Nhoque de abóbora, Curry de grão-de-bico, Torta de palmito e
 companhia, com números esperados de `missing_count` que os testes de várias

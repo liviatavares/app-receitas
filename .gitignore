@@ -58,3 +58,6 @@ CLAUDE.md
 .env.worker
 worker/.venv/
 __pycache__/
+
+# Cópia do banco de uso que a suíte apagaria (veja tests/helpers/salvaguarda.ts).
+tests/.backup-banco/
