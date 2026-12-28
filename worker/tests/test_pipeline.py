@@ -584,6 +584,40 @@ def test_transcricao_colada_que_falha_sai_de_processing(cli, receita_curada, cfg
     assert linha_recipes(cli, "https://tiktok.com/@c/video/1")["status"] != "processing"
 
 
+def test_colar_de_novo_durante_a_extracao_nao_perde_o_texto(cli, receita_curada, cfg,
+                                                           etapas_falsas, monkeypatch):
+    """A costura que nenhuma revisão por tarefa via: o app é o SEGUNDO escritor desta linha.
+
+    `colarTranscricao` escreve `status: "pending"` sem guarda, e a escrita de fechamento
+    recalculava `status` sempre. Colando durante a extração daquela receita, o worker terminava
+    o texto velho e sobrescrevia o `pending` dela: o texto novo ficava salvo, o status virava
+    `complete`/`incomplete`, e **nenhuma passada pegava aquilo nunca mais**. A tela não mostra
+    `raw_transcript`, então ela veria a receita magra de antes e concluiria que colar não
+    adiantou. Este teste é o caminho inteiro, contra o Postgres: a passada da colagem e a
+    seguinte."""
+    from conftest import AGORA, recipe
+    rid = receita_curada(status="pending", raw_transcript="texto velho",
+                         transcript_pasted_at=AGORA)
+    real = etapas_falsas.extrair
+
+    def extrair_e_ela_cola(**kw):
+        if "NOVO" not in (kw["texto"] or ""):
+            # o UPDATE de `colarTranscricao`, no meio da extração
+            cli.table("recipes").update({"raw_transcript": "texto NOVO", "status": "pending"}) \
+                .eq("id", rid).execute()
+        return real(**kw)
+
+    monkeypatch.setattr(pipeline, "ETAPAS_PADRAO", pipeline.Etapas(
+        baixar=etapas_falsas.baixar, transcrever=etapas_falsas.transcrever,
+        extrair=extrair_e_ela_cola))
+    assert pipeline.drenar_uma_vez(cli, cfg) == (1, 0)
+    assert recipe(cli, rid)["status"] == "pending", "a passada engoliu o pedido dela"
+    # e a passada SEGUINTE extrai o texto que ela colou — que é o que ela pediu ao colar
+    assert pipeline.drenar_uma_vez(cli, cfg) == (1, 0)
+    assert etapas_falsas.texto_enviado == "texto NOVO"
+    assert recipe(cli, rid)["status"] == "complete"
+
+
 def test_ctrl_c_na_transcricao_colada_devolve_a_receita(cli, receita_curada, cfg,
                                                         etapas_falsas):
     """O `Ctrl-C` tem de devolver a linha nas DUAS filas. Sem isto a receita fica "sendo

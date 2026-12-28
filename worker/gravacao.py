@@ -4,11 +4,16 @@
 A regra que organiza o módulo: uma linha apagada não registra intenção. Numa receita com
 `manual_edit_at`, o worker nunca apaga, nunca sobrescreve `source = 'manual'`, só preenche
 campo nulo e só insere linha nova se `pode_inserir`. `status` é a exceção de propósito:
-é dado derivado do que está nas linhas, propriedade do worker, sempre recalculado.
+é dado derivado do que está nas linhas, propriedade do worker, recalculado a cada gravação —
+com uma ressalva, que é a do segundo escritor: `pending` posto pelo app é intenção, não cache,
+e a escrita de fechamento não passa por cima dele (ver `_recalcular_status`).
 """
+import logging
 from urllib.parse import urlparse
 
 from supabase import Client
+
+log = logging.getLogger("worker.gravacao")
 
 _PLATAFORMAS = {"tiktok.com": "tiktok", "instagram.com": "instagram", "youtube.com": "youtube",
                 "youtu.be": "youtube"}
@@ -129,7 +134,22 @@ def _apagar_o_que_o_worker_pos(cli: Client, rid: str) -> None:
 def _recalcular_status(cli: Client, rid: str, *, sem_ingredientes: str = "incomplete") -> None:
     """`complete` com pelo menos um ingrediente e modo de preparo. Quantidade nula NÃO pesa: a regra
     nº 1 manda nular o que a fonte não disse, e "sal a gosto" é receita correta, não quebrada.
-    Sai das linhas que de fato estão lá (também em receita curada): é o cache de "isto tem tudo?"."""
+    Sai das linhas que de fato estão lá (também em receita curada): é o cache de "isto tem tudo?".
+
+    **O `neq("status", "pending")` é o guarda do segundo escritor, e ele é o app.** `pending` numa
+    receita quer dizer "alguém pediu uma extração que esta passada não fez": é o que
+    `colarTranscricao` escreve, sem guarda nenhum, no instante em que ela cola a transcrição. Se
+    ela colar enquanto o worker está extraindo aquela receita — janela de 50 s a 210 s, com a
+    página aberta, 88 links na primeira noite —, a escrita de fechamento passaria por cima do
+    `pending` dela: o texto novo ficaria salvo, o status viraria `complete`/`incomplete`, e
+    **nenhuma passada pegaria aquilo nunca mais** (`reivindicar_transcricao_colada` exige
+    `pending`), sem nada na tela que dissesse por quê.
+
+    Com o guarda a escrita vira no-op, a linha fica `pending` e a passada seguinte reprocessa com
+    o texto novo — que é exatamente o que ela pediu ao colar. O custo é a contagem da passada, que
+    conta a receita como processada; daí a linha de log, porque contagem errada em silêncio é o
+    que esta branch combate.
+    """
     linhas = cli.table("recipe_ingredients").select("id").eq("recipe_id", rid).execute().data
     instrucoes = cli.table("recipes").select("instructions").eq("id", rid).single().execute().data["instructions"]
     if not linhas:
@@ -138,7 +158,12 @@ def _recalcular_status(cli: Client, rid: str, *, sem_ingredientes: str = "incomp
         status = "complete"
     else:
         status = "incomplete"
-    cli.table("recipes").update({"status": status}).eq("id", rid).execute()
+    escrito = cli.table("recipes").update({"status": status}) \
+        .eq("id", rid).neq("status", "pending").execute().data
+    if not escrito:
+        log.info("%s: a receita voltou para `pending` enquanto eu extraía (transcrição colada de "
+                 "novo?); não escrevi o status %s, e a passada seguinte reprocessa com o texto "
+                 "novo. A passada conta esta receita como processada mesmo assim.", rid, status)
 
 
 def gravar(cli: Client, *, url: str, extraida, transcricao: str | None, legenda: str | None = None) -> str:

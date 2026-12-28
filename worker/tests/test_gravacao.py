@@ -495,22 +495,74 @@ def test_registrar_falha_nao_apaga_o_titulo_que_ela_escreveu(cli, receita_curada
 
 
 def test_registrar_falha_marca_failed_so_se_nao_ha_ingrediente_a_perder(cli, receita_curada):
-    vazia = receita_curada(status="pending", transcript_pasted_at=AGORA)
+    # `processing` e não `pending`: é o estado em que a fila das coladas de fato entrega a
+    # receita a `registrar_falha` (ela foi reivindicada), e `pending` tem outro dono agora —
+    # ver `test_registrar_falha_nao_passa_por_cima_de_pending`.
+    vazia = receita_curada(status="processing", transcript_pasted_at=AGORA)
     gravacao.registrar_falha(cli, url=URL)
     assert recipe(cli, vazia)["status"] == "failed"
 
 
 def test_registrar_falha_nao_rebaixa_receita_que_tem_ingredientes(cli, receita_curada):
-    rid = receita_curada(ingredientes=[("frango", {"quantity": 1})], status="pending", manual_edit_at=ONTEM,
+    rid = receita_curada(ingredientes=[("frango", {"quantity": 1})], status="processing", manual_edit_at=ONTEM,
                          transcript_pasted_at=AGORA, instructions="Assa.")
     gravacao.registrar_falha(cli, url=URL)
-    assert recipe(cli, rid)["status"] == "complete"  # recalculado, não 'failed' nem 'pending'
+    assert recipe(cli, rid)["status"] == "complete"  # recalculado, não 'failed' nem 'processing'
 
 
 def test_registrar_falha_em_linha_existente_nao_curada_recalcula_status_e_nao_toca_no_titulo(cli, receita_curada):
     """A assimetria: criando, 'failed' e title=url; numa linha que já existe, status pelas linhas e title intocado."""
     rid = receita_curada(titulo="Frango da vovó", ingredientes=[("frango", {"quantity": 1})],
-                         status="pending", instructions="Assa.")
+                         status="incomplete", instructions="Assa.")
     gravacao.registrar_falha(cli, url=URL)
     linha = recipe(cli, rid)
     assert linha["status"] == "complete" and linha["title"] == "Frango da vovó"
+
+
+# --- o segundo escritor: `pending` posto pelo app é intenção, não cache ---
+
+def test_gravar_nao_passa_por_cima_de_pending(cli, receita_curada, caplog):
+    """A colagem feita DURANTE a extração daquela receita não pode ser engolida.
+
+    `colarTranscricao` escreve `status: "pending"` sem guarda; `gravar` escrevia `status`
+    sempre. Na janela da extração (50 s a 210 s medidos, com a página aberta) o worker
+    terminava o texto velho e sobrescrevia o `pending` dela: o texto novo ficava salvo, o
+    status virava `complete`/`incomplete`, nenhuma passada pegava aquilo nunca mais
+    (`reivindicar_transcricao_colada` exige `pending`), e a tela não mostra `raw_transcript`
+    para ela perceber. Agora a escrita de status vira no-op e a passada seguinte reprocessa.
+    """
+    import logging
+    rid = receita_curada(status="processing", raw_transcript="texto velho",
+                         transcript_pasted_at=AGORA)
+    # ela cola de novo no meio da extração: é exatamente o UPDATE de `colarTranscricao`
+    cli.table("recipes").update({"raw_transcript": "texto NOVO", "status": "pending"}) \
+        .eq("id", rid).execute()
+    with caplog.at_level(logging.INFO, logger="worker.gravacao"):
+        gravacao.gravar(cli, url=URL, extraida=receita_com([("frango", 1, "1 frango")],
+                                                           instructions="Assa."),
+                        transcricao=None)
+    linha = recipe(cli, rid)
+    assert linha["status"] == "pending"          # a receita continua reivindicável
+    assert linha["raw_transcript"] == "texto NOVO"
+    assert any("pending" in r.getMessage() for r in caplog.records), \
+        "o no-op tem de aparecer no log: a passada conta esta receita como processada"
+
+
+def test_registrar_falha_nao_passa_por_cima_de_pending(cli, receita_curada):
+    """O mesmo guarda no caminho da falha, e aqui o dano seria pior: a receita sairia de
+    `pending` para `failed`/`incomplete` com a transcrição dela salva e nunca extraída."""
+    rid = receita_curada(status="pending", raw_transcript="texto NOVO",
+                         transcript_pasted_at=AGORA)
+    gravacao.registrar_falha(cli, url=URL)
+    assert recipe(cli, rid)["status"] == "pending"
+
+
+def test_a_receita_que_nasce_agora_tem_o_status_escrito(cli):
+    """O outro lado do guarda: na fila dos links a receita nasce `incomplete` e o recálculo
+    TEM de valer. Um guarda `eq("status", "processing")` — a forma mais óbvia — deixaria toda
+    receita nova presa em `incomplete`, porque a linha de `recipes` nunca está `processing`
+    nesse caminho: quem fica `processing` é a linha de `import_queue`."""
+    gravacao.gravar(cli, url=URL, extraida=receita_com([("frango", 1, "1 frango")],
+                                                       instructions="Assa."),
+                    transcricao="bate os ovos")
+    assert linha_recipes(cli, URL)["status"] == "complete"
