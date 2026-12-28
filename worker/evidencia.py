@@ -33,10 +33,23 @@ TOLERANCIA = 0.02
 # "200 g de queijo" citando "200g de queijo" — o formato mais comum de legenda. Ver o relatório.
 LIMIAR_CITACAO = 0.91
 
-# O número tem de estar COLADO na palavra de porção, com no máximo uma destas preposições de
-# quantidade no meio ("serve de 4 a 6 pessoas", "porção para quatro"). `com` fica de fora de
-# propósito: "serve com dois ovos" é acompanhamento, não porção — proximidade não é regência.
-_PONTES_DA_PORCAO = {"de", "a", "para", "pra", "por"}
+# Entre a palavra de porção e o número só pode haver PONTE: preposição de quantidade ou advérbio
+# de aproximação, e nada mais ("serve de 4 a 6 pessoas", "rende cerca de 30 brigadeiros", "rende
+# mais ou menos 25 coxinhas"). `com` fica de fora de propósito ("serve com dois ovos" é
+# acompanhamento) e nenhum verbo, substantivo ou adjetivo entra — é o que separa regência de
+# proximidade: em "serve gelado, bate três ovos" o `gelado` e o `bate` quebram a ponte.
+#
+# Sem isto, "Rende umas 20 bolinhas" — a forma dominante de rendimento contado em receita
+# brasileira de doce — perdia o `servings`: o hedge entre o verbo e o número quebrava a ponte, e
+# o lado direito não salvava porque "bolinhas" não é palavra de porção.
+_PONTES_DA_PORCAO = {"de", "a", "para", "pra", "por",
+                     "umas", "uns", "quase", "aproximadamente", "entre"}
+# Locução de aproximação, casada como sequência e não palavra a palavra. `mais` e `em` ficam
+# FORA da lista de cima de propósito: sozinhas elas aprovariam "serve mais 3 minutos" e
+# "porção em 4 partes", que é a classe irmã de aprovação falsa (R2). Dentro da locução não,
+# porque "mais ou menos" e "em torno de" só existem inteiras.
+_LOCUCOES_DE_APROXIMACAO = (("mais", "ou", "menos"), ("em", "torno", "de"),
+                            ("cerca", "de"), ("perto", "de"))
 
 EXCECAO_DA_UNIDADE = "unidade"  # o prompt manda sintetizar "meio limão" como unit="unidade"
 ARTIGOS = {"um", "uma"}
@@ -302,15 +315,37 @@ def um_justificado(*, unidade: str | None, raw_text: str | None, nome: str) -> b
     return _artigo_antes_de(raw_text, _conteudo(nome)) and not outro_numero
 
 
+def _comprimento_da_locucao(tokens: list[tuple[str, float | None, str]], j: int, passo: int) -> int:
+    """Quantos tokens tem a locução de aproximação que, andando no sentido `passo`, começa em
+    `j`. Zero quando não há nenhuma. A locução é casada na ordem do texto, não na da caminhada."""
+    for locucao in _LOCUCOES_DE_APROXIMACAO:
+        n = len(locucao)
+        inicio = j - n + 1 if passo < 0 else j
+        if 0 <= inicio and inicio + n <= len(tokens):
+            if tuple(t[2] for t in tokens[inicio:inicio + n]) == locucao:
+                return n
+    return 0
+
+
 def _vizinhos_da_porcao(tokens: list[tuple[str, float | None, str]], i: int) -> list[int]:
     """Posições onde uma palavra de porção ainda rege o número que está em `i`: coladas nele, ou
-    a duas posições quando no meio há uma preposição de quantidade ("serve DE 4", "porção PARA
-    quatro"). Vizinhança livre aprovaria "serve gelado, bate três ovos"."""
+    do outro lado de uma sequência de pontes ("serve DE 4", "rende CERCA DE 30", "rende MAIS OU
+    MENOS 25"). A sequência pode ter qualquer comprimento porque `_PONTES_DA_PORCAO` é fechada e
+    não tem verbo nem substantivo comum: a primeira palavra de conteúdo quebra a ponte, e é isso
+    que impede "serve gelado, bate três ovos" de passar. Vizinhança livre aprovaria.
+    """
     vizinhos = [i - 1, i + 1]
-    if i >= 1 and tokens[i - 1][2] in _PONTES_DA_PORCAO:
-        vizinhos.append(i - 2)
-    if i + 1 < len(tokens) and tokens[i + 1][2] in _PONTES_DA_PORCAO:
-        vizinhos.append(i + 2)
+    for passo in (-1, 1):
+        j = i + passo
+        while 0 <= j < len(tokens):
+            # Locução antes de palavra solta: em "cerca de 30" o `de` é ponte sozinho e deixaria
+            # o `cerca` órfão, que não é ponte nenhuma.
+            passos = _comprimento_da_locucao(tokens, j, passo) or (
+                1 if tokens[j][2] in _PONTES_DA_PORCAO else 0)
+            if not passos:
+                break
+            j += passo * passos
+            vizinhos.append(j)
     return [j for j in vizinhos if 0 <= j < len(tokens)]
 
 

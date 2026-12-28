@@ -387,6 +387,34 @@ def test_numero_perto_do_verbo_de_porcao_mas_que_ele_nao_rege_reprova(servings, 
 
 
 @pytest.mark.parametrize("servings,fonte", [
+    (20, "Rende umas 20 bolinhas."), (30, "Rende cerca de 30 brigadeiros."),
+    (12, "Rende aproximadamente 12 cookies."), (25, "Rende mais ou menos 25 coxinhas."),
+    (18, "Rende quase 18 pãezinhos."), (15, "Rende em torno de 15 bolinhos."),
+    (12, "Rende umas 12 unidades."),
+    (10, "Essa receita rende entre 10 e 12 porções."),
+    # Hedge empilhado, que a fala empilha mesmo: locução mais artigo indefinido, duas pontes
+    # seguidas entre o verbo e o número.
+    (20, "Rende mais ou menos umas 20 bolinhas."),
+    (15, "Rende em torno de umas 15 bolinhas."),
+])
+def test_hedge_entre_o_verbo_de_rendimento_e_o_numero_nao_desfaz_a_regencia(servings, fonte):
+    """"Rende umas 20 bolinhas" é a forma dominante de rendimento contado em receita brasileira
+    de doce, e a regência estrita a reprovava: o hedge quebrava a ponte pela esquerda e, pela
+    direita, "bolinhas" não é palavra de porção. Locução conta como uma ponte só."""
+    assert evidencia.servings_declarado(servings, fonte)
+
+
+@pytest.mark.parametrize("servings,fonte", [
+    (3, "Serve mais 3 minutos no fogo."),
+    (4, "Divide a porção em 4 partes."),
+])
+def test_palavra_da_locucao_sozinha_nao_e_ponte(servings, fonte):
+    """`mais ou menos` e `em torno de` entram como locução inteira, não palavra a palavra: soltas,
+    `mais` e `em` aprovariam número de tempo e de divisão colado na palavra de porção."""
+    assert not evidencia.servings_declarado(servings, fonte)
+
+
+@pytest.mark.parametrize("servings,fonte", [
     (1, "Essa receita serve uma pessoa."), (1, "Rende uma porção generosa."),
 ])
 def test_artigo_colado_na_palavra_de_porcao_declara_porcao(servings, fonte):
