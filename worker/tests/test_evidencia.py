@@ -416,6 +416,11 @@ def test_hedge_entre_o_verbo_de_rendimento_e_o_numero_nao_desfaz_a_regencia(serv
     (2, "Porção para 2 dias."), (3, "Rende umas 3 semanas no congelador."),
     (4, "Serve umas 4 vezes por semana."), (10, "Rende entre 10 e 15 minutos de descanso."),
     (5, "Serve. Perto de 5 minutos no micro-ondas."),
+    # Uma entrada da lista fechada sem caso próprio é regra sem teste que morre — e a lista
+    # fechada é justamente o argumento de que ela não cresce. Estas três fechavam o conjunto:
+    (12, "Rende 12 meses de geleia."),                      # `mes`, fala de conserva
+    (2, "Rende 2 anos de conserva."),                       # `ano`
+    (30, "Serve. Cerca de 30 segundos no micro-ondas."),    # `segundo`
 ])
 def test_numero_que_conta_tempo_ou_temperatura_nao_declara_porcao(servings, fonte):
     """Sem esta regra, "Serve em torno de 180 graus" põe **"Serve: 180"** na tela — invenção pura
