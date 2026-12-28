@@ -3,6 +3,12 @@
 Vale para o worker do plano 2 (extração). A app web grava o que está abaixo; o
 worker precisa respeitar.
 
+**O worker existe.** Está em `worker/`, e este documento deixou de ser só promessa:
+quem cumpre as regras daqui é `worker/gravacao.py` (`gravar` e `registrar_falha`),
+chamado pelo laço em `worker/pipeline.py`; `worker/tests/test_gravacao.py` prova
+cada uma delas contra o Postgres de verdade. As duas varreduras da próxima seção
+são `drenar_uma_vez`, e como rodá-lo está na seção "O worker" do README.
+
 ## Duas filas, e o que o worker cria
 
 O worker varre **duas** filas:

@@ -50,8 +50,8 @@ Duas metades que se falam só pelo banco:
    │                      │          │  máquina            │
    │  despensa            │          │                     │
    │  ranking / busca     │          │  yt-dlp → ffmpeg    │
-   │  catálogo            │          │  → whisper / OCR    │
-   │  caixa de links  ────┼──fila──▶ │  → LLM extrai       │
+   │  catálogo            │          │  → whisper (local)  │
+   │  caixa de links  ────┼──fila──▶ │  → LLM local extrai │
    └──────────┬───────────┘          └──────────┬──────────┘
               │                                 │
               └────────▶  Postgres (Supabase) ◀─┘
@@ -102,11 +102,15 @@ está de pé hoje:
 | **Home / ranking** — três faixas, filtros, busca | ✅ |
 | **Detalhe da receita e correção manual** | ✅ |
 | **Caixa de links e estado da fila** — tela `/importar` | ✅ |
-| Worker de importação (Python) | 🔜 plano 2, ainda não começou |
+| **Worker de importação (Python)** — download, transcrição, extração por modelo local, laço das duas filas | ✅ |
 | Sugestões de receitas parecidas | 🔜 fase 2 |
 
-Enquanto o worker não existe, as receitas entram à mão no banco — o site
-inteiro já funciona em cima delas.
+O worker (6 tasks, no mesmo regime) está de pé e testado contra o Postgres de
+verdade, mas **ainda não rodou numa fila de links de verdade**: nenhum teste
+baixa vídeo do TikTok, por decisão — o `yt-dlp` é exercitado contra saída
+gravada. A primeira carga das 88 é também o primeiro contato dele com a
+internet. Ver "O worker", abaixo. Receita continua podendo entrar à mão no
+banco.
 
 > ✅ quer dizer: implementado, revisado e com testes passando contra
 > Postgres de verdade. As telas ainda têm uma passada de navegador
@@ -243,6 +247,165 @@ Enquanto houver pendente, a tela avisa que **o worker precisa rodar no seu
 computador** para essas receitas entrarem no catálogo. Isso é o desenho,
 não uma falha: consultar despensa e ranking funciona com o computador
 desligado; importar, não.
+
+---
+
+## O worker
+
+O worker é a metade Python, e é quem esvazia a fila que `/importar` enche.
+Para cada link ele baixa o que é público (`yt-dlp`, **sem cookies, nunca**),
+transcreve o áudio na própria máquina (Whisper `small`, CPU, int8), manda
+transcrição e legenda para um modelo de linguagem que também roda na própria
+máquina, e grava a receita — ingrediente por ingrediente — no mesmo Postgres
+que o site lê. Nada sai da máquina a não ser o download do vídeo e a escrita
+no banco.
+
+### Instalar
+
+Precisa de **Python 3.11+**, do **ffmpeg** do sistema (quem extrai o áudio do
+vídeo) e de um compilador C — `llama-cpp-python` não tem wheel de CPU para o
+Python 3.13 e compila do fonte na instalação, em uns 2 min e meio.
+
+```bash
+sudo apt install ffmpeg build-essential      # ou o equivalente da sua distro
+python -m venv worker/.venv
+worker/.venv/bin/pip install -r worker/requirements.txt
+```
+
+### Configurar
+
+```bash
+cp .env.worker.example .env.worker      # ignorado pelo git; nunca commite a chave real
+```
+
+| variável | o que é |
+|---|---|
+| `SUPABASE_URL` | o mesmo banco que o site usa (local: o que `npx supabase status` imprime) |
+| `SUPABASE_SERVICE_ROLE_KEY` | a **service role**. Ela ignora o RLS: é segredo, e só existe aqui — não vai para a Vercel nem para o navegador. |
+| `RECEITAS_MODELO_GGUF` | o caminho do arquivo `.gguf` do modelo que extrai a receita |
+
+**O modelo de extração é local, e é o caminho padrão.** Não há chave de API a
+configurar, e isso não é preferência: custo recorrente perto de zero é
+requisito do projeto. O peso medido e escolhido é o
+**Qwen3-4B-Instruct-2507 Q4_K_M** (2,5 GB), do repositório
+[`unsloth/Qwen3-4B-Instruct-2507-GGUF`](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)
+no Hugging Face — o repositório oficial publica a variante híbrida, com
+"thinking", que não serve aqui. Baixe o arquivo
+`Qwen3-4B-Instruct-2507-Q4_K_M.gguf` para fora da árvore do repositório
+(**nenhum `.gguf` entra no git**) e aponte a variável para ele:
+
+```bash
+mkdir -p ~/.cache/receitas-worker/modelos
+# baixe Qwen3-4B-Instruct-2507-Q4_K_M.gguf para essa pasta, e no .env.worker:
+#   RECEITAS_MODELO_GGUF=~/.cache/receitas-worker/modelos/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+```
+
+**Sem essa variável — ou com ela apontando para um arquivo que não existe — o
+comando se recusa a rodar.** É de propósito, e é a proteção mais importante
+daqui: antes dela, um worker sem modelo baixava e transcrevia cada vídeo
+(minutos de CPU por link) para só então chamar a API paga da Anthropic, que
+está sem saldo. A fila inteira viraria "não consegui extrair" depois de horas
+de trabalho. A checagem acontece **antes de o primeiro item ser
+reivindicado**: nenhuma linha da fila é tocada, nenhuma tentativa é gasta.
+
+Quem quiser deliberadamente usar a API da Anthropic pede por escrito
+(`python -m worker --modelo anthropic`) e paga por isso. O silêncio nunca
+leva à API paga.
+
+### Rodar
+
+Da **raiz do repositório** (é de lá que o pacote `worker` é encontrado):
+
+```bash
+worker/.venv/bin/python -m worker            # uma passada: drena as duas filas e sai
+worker/.venv/bin/python -m worker --watch    # fica rodando, uma passada a cada 30 s
+```
+
+`--watch` sai limpo no Ctrl-C. Para que ele suba junto com a máquina, há
+`worker/receitas-worker.service.example` — um serviço de usuário do systemd,
+com as instruções no topo do arquivo. Ele é opcional; o jeito normal é rodar à
+mão quando houver link para importar.
+
+**A primeira execução baixa o modelo do Whisper** (`small`, 460 MB medidos, uma
+vez só, para `~/.cache/huggingface`). Antes dela, o `.gguf` da extração já
+tem de estar no disco — esse ninguém baixa por você.
+
+### O que ele faz com a fila
+
+Uma passada pega uma linha por vez, marca `processing` e, no fim, fecha a linha
+num de três estados:
+
+- **`done`** — a receita entrou. Ela nasce `complete` se tem pelo menos um
+  ingrediente e um modo de preparo; senão, `incomplete`, e a home mostra
+  *(receita incompleta)* ao lado do nome.
+- **`failed` de vez** — perfil privado, vídeo removido, link que exige login,
+  transmissão ao vivo, vídeo maior que 15 min, slideshow do TikTok (o `yt-dlp`
+  só entrega o áudio desses). O erro fica na linha da fila, a tela de importar
+  o mostra, e **a receita é criada mesmo assim**, com `failed`, justamente para
+  você poder abrir e colar a transcrição à mão. No site ela aparece como "não
+  consegui extrair".
+- **de volta para `pending`** — timeout, rede, erro de runtime do modelo. Conta
+  uma tentativa; na terceira a linha fecha como `failed` (e a receita também é
+  criada, pelo mesmo motivo). Cada passada toca cada linha no máximo uma vez,
+  então são três passadas, não três tentativas seguidas.
+
+Erro que não melhora na segunda vez — schema, credencial, cobrança — fecha
+na primeira, sem gastar as três tentativas em download e CPU.
+
+Depois da fila dos links, a mesma passada drena a **segunda fila**: as receitas
+em que você colou a transcrição à mão. Essas não baixam nem transcrevem nada —
+o texto já está no banco.
+
+O diretório de trabalho (`~/.cache/receitas-worker` por padrão) é apagado ao
+fim de cada linha, inclusive quando ela falha: o áudio baixado é lixo e a
+próxima tentativa não aproveita nada dele.
+
+**O que você corrigiu à mão nunca é sobrescrito.** Numa receita com
+`manual_edit_at`, o worker só preenche campo vazio e nunca apaga linha sua —
+o contrato inteiro está em `docs/contrato-worker.md`.
+
+### O que esperar de ver
+
+O log sai no terminal (no systemd, `journalctl --user -u receitas-worker -f`),
+uma linha por receita, assim:
+
+```
+.../video/1: 7 ingrediente(s); imagens não lidas: 0; quantidades zeradas: frango;
+             unidades zeradas: (nenhuma); porção zerada: sim
+.../video/1: o guarda zerou frango; o modelo dissera quantity=500.0 unit=g raw_text='500 g de frango'
+```
+
+"Zerada" aqui é o guarda funcionando, não defeito: quantidade, unidade e
+porção que a fonte não sustenta viram vazio em vez de virarem invenção (é a
+regra que mais importa, lá em cima). A segunda linha diz o que o modelo tinha
+respondido antes de o guarda apagar — é o que permite, depois da primeira
+fila de verdade, saber se ele está apagando demais. Receita sem quantidade
+nenhuma continua `complete`: "sal a gosto" é receita correta.
+
+Se uma receita de carrossel vier magra, a explicação costuma ser
+`imagens não lidas: N` — o modelo local só lê texto, então carrossel sem
+legenda não tem de onde extrair, e o jeito é colar a transcrição.
+
+### Quanto tempo leva
+
+Medido na bateria da Task 4b (50 execuções, máquina compartilhada, modelo
+carregado uma vez): **média de 50 s por receita com ingredientes**, mediana
+49 s, máximo 82 s. Numa máquina livre, execuções isoladas chegaram a 105 e a
+~175 s — a faixa honesta para **as 88 de uma vez é de 1,2 a 4,3 h só de
+extração**, e a transcrição vem por cima (o único número medido dela é 5 s
+para um áudio de 3,8 s; vídeo de verdade ainda não foi cronometrado).
+
+Ou seja: é lote para deixar rodando, não coisa de esperar na tela. Depois da
+primeira carga, cada link novo é um minuto ou dois.
+
+### O que ele ainda erra
+
+Está medido, e vale saber antes de confiar nos números da tela: o modelo local
+**inventa porção** quando a fonte não diz (e o guarda apaga, daí o
+`porção zerada: sim`), lê o artigo "um" como quantidade 1 ("um leite de coco,
+uns duzentos ml" vira 1 em vez de 200 ml) e às vezes escolhe etiqueta por
+conta própria. Ingredientes, nomes e "isto não é receita" ele acerta nas
+amostras medidas. Os detalhes, com texto real, estão no relatório da Task 4b.
 
 ---
 
