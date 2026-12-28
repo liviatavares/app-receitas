@@ -441,9 +441,9 @@ trabalho", acima). O que
 essa sonda prova é que **dá para escrever** — não que há espaço para o lote.
 Disco que enche no meio da passada ainda gasta a tentativa da linha da vez.
 
-O diretório de trabalho (`~/.cache/receitas-worker` por padrão) é apagado ao
-fim de cada linha, inclusive quando ela falha: o áudio baixado é lixo e a
-próxima tentativa não aproveita nada dele.
+A pasta que cada linha usa dentro do diretório de trabalho
+(`~/.cache/receitas-worker`) é apagada ao fim da linha, inclusive quando ela
+falha: o áudio baixado é lixo e a próxima tentativa não aproveita nada dele.
 
 **O que você corrigiu à mão nunca é sobrescrito.** Numa receita com
 `manual_edit_at`, o worker só preenche campo vazio e nunca apaga linha sua —
@@ -487,7 +487,11 @@ ocupada, são duas outras coisas:
 Daí a faixa honesta para **as 88 de uma vez, só de extração: de 1,2 h a 3,8 h**
 — 88 × 50 s no ritmo da bateria (máquina compartilhada, carga ~10) e 88 × 155 s
 no ritmo medido sob carga pesada (~12, com o navegador aberto). Nenhuma das
-duas medições é de máquina parada; não há número medido para esse caso. No pior
+duas medições é de máquina parada, e as que existem com a máquina livre (147,
+180 e 197 s) são de execuções isoladas, em que o número está confundido com o
+carregamento do peso: não há medição limpa desse caso. Isso não quer dizer que
+máquina parada possa ser pior — as duas medições da faixa são de máquina
+compartilhada, então ela é piso, não incógnita. No pior
 caso individual medido (210 s) seriam 5,1 h. A transcrição vem por cima: o
 único número medido dela é 5 s para um áudio de 3,8 s, e vídeo de verdade ainda
 não foi cronometrado.

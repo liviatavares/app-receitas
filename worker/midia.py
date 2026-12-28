@@ -14,7 +14,7 @@ from worker.config import Config
 #
 # Esse tempo é mais longo do que parece, e é por isso que o número não vem escrito aqui: uma
 # passada toca cada linha no máximo uma vez, então a tentativa 2 só vem na passada seguinte —
-# com a fila cheia, mais de uma hora depois. No `--watch` some ainda o intervalo entre
+# com a fila cheia, mais de uma hora depois. No `--watch` soma-se ainda o intervalo entre
 # passadas; numa passada avulsa (`python -m worker` e pronto) **não há tentativa 2 nenhuma**
 # até alguém rodar de novo. Em suma: o transitório é generoso, e só vale a pena para o que
 # melhora sozinho em escala de hora.
