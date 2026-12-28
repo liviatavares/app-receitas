@@ -123,6 +123,8 @@ def test_tolerancia_relativa_aceita_decimal_arredondado(quantidade, trecho):
 @pytest.mark.parametrize("quantidade,trecho", [
     (0.3, "um terço de xícara"), (2, "três ovos"), (3, "1/3 de xícara"),
     (300, "200 g de queijo"), (2000, "200 g de queijo"),
+    # "três quartos" é 0,75 e nunca 3: ler 3 aí é o erro exato que o instrumento comete.
+    (3, "três quartos de xícara"), (2, "dois terços de xícara"),
 ])
 def test_tolerancia_nao_e_frouxa_a_ponto_de_aprovar_outro_numero(quantidade, trecho):
     assert not evidencia.quantidade_legivel(quantidade, trecho)
@@ -199,6 +201,18 @@ def test_artigo_que_quantifica_a_propria_unidade_citada_passa():
     # A unidade pode quantificar um recipiente que traz outro número no trecho.
     assert evidencia.um_justificado(unidade="lata", raw_text="uma lata de 400 g de tomate pelado",
                                     nome="tomate pelado")
+    # Um adjetivo no meio não desfaz a contagem: fala tem adjetivo.
+    assert evidencia.um_justificado(unidade="colher", raw_text="uma boa colher de açúcar",
+                                    nome="açúcar")
+    assert evidencia.um_justificado(unidade="unidade", raw_text="uma linda cebola picada",
+                                    nome="cebola")
+
+
+def test_artigo_longe_da_unidade_citada_reprova():
+    """Em "um pouco de azeite, umas duas colheres" o artigo não quantifica a colher — se
+    quantificasse, bastaria a unidade aparecer em qualquer lugar do trecho para o 1 passar."""
+    assert not evidencia.um_justificado(unidade="colher", nome="azeite",
+                                        raw_text="um pouco de azeite, umas duas colheres")
 
 
 def test_artigo_sobre_o_proprio_ingrediente_passa_quando_nada_mais_foi_dito():
@@ -260,6 +274,36 @@ def test_parafrase_leve_do_modelo_passa(raw_text):
     assert evidencia.citacao_na_fonte(raw_text, FONTE_SEM_QUANTIDADE)
 
 
+def test_numero_que_a_fonte_nao_disse_reprova_mesmo_com_o_resto_da_frase_inteiro():
+    """A citação longa casa quase tudo (0,976 de cobertura, acima do limiar) e mesmo assim o
+    número é outro: quem pega isto é a exigência de que toda palavra do trecho — dígito
+    inclusive, e dígito nunca por aproximação — tenha sido dita pela fonte."""
+    fonte = "Bota 200 g de queijo mussarela ralado na hora, fica cremoso."
+    assert not evidencia.citacao_na_fonte("2000 g de queijo mussarela ralado na hora", fonte)
+    assert evidencia.citacao_na_fonte("200 g de queijo mussarela ralado na hora", fonte)
+    # Número de quatro dígitos é onde a regra "dígito nunca por aproximação" de fato morde:
+    # 10000 e 1000 são 89% parecidos como texto e 10x diferentes como quantidade. O caso é
+    # artificial de propósito — é o único formato em que a aproximação alcançaria um dígito.
+    longa = "Bota 1000 g de farinha de trigo peneirada aos poucos."
+    assert not evidencia.citacao_na_fonte("10000 g de farinha de trigo peneirada", longa)
+
+
+def test_preposicao_trocada_na_citacao_passa():
+    """"dois dentes do alho" por "dois dentes de alho" é a limpeza mais leve que existe.
+    Cobrar palavra de ligação seria null falso sobre uma quantidade que a fonte disse."""
+    fonte = "refoga dois dentes de alho picados. Joga o macarrão"
+    assert evidencia.citacao_na_fonte("dois dentes do alho picados", fonte)
+
+
+def test_citacao_que_conserta_erro_de_transcricao_passa():
+    """O Whisper escreve errado e o modelo cita consertando. Exigir a palavra idêntica à da
+    fonte seria null falso sobre quantidade boa. Dígito não é aproximado: 200 e 2000 são
+    parecidos e diferentes."""
+    mal_transcrita = "Bolo rápido: meia xicra de acucar e dois ovos."
+    assert evidencia.citacao_na_fonte("meia xícara de açúcar", mal_transcrita)
+    assert not evidencia.citacao_na_fonte("2000 g de açúcar", "Bota 200 g de acucar.")
+
+
 def test_palavra_omitida_no_meio_da_citacao_passa():
     assert evidencia.citacao_na_fonte("uma colher de manteiga", FONTE_CITACAO)
 
@@ -299,8 +343,22 @@ def test_servings_que_nao_bate_com_a_porcao_declarada_reprova(servings, fonte):
     assert not evidencia.servings_declarado(servings, fonte)
 
 
+def test_numero_longe_do_verbo_de_porcao_nao_declara_porcao():
+    """"Serve bem" não diz quantas porções; as quatro colheres do fim da frase são medida de
+    ingrediente. Perto é perto: a janela existe para "serve de 4 a 6 pessoas", não para a frase."""
+    fonte = "Serve bem. Bate tudo, bota dois ovos e depois quatro colheres de açúcar."
+    assert not evidencia.servings_declarado(4, fonte)
+    assert evidencia.servings_declarado(4, "Serve bem, dá para quatro.")
+
+
 def test_servings_nulo_nao_tem_o_que_checar():
     assert evidencia.servings_declarado(None, FONTE_CITACAO)
+
+
+def test_sem_fonte_nenhuma_a_porcao_nao_esta_declarada():
+    """Carrossel sem legenda: não há onde a porção possa ter sido declarada."""
+    assert not evidencia.servings_declarado(4, None)
+    assert not evidencia.servings_declarado(4, "")
 
 
 # --- Aplicação: degradar, nunca rejeitar; e ser visível ---

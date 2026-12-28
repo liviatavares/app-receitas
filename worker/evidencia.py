@@ -245,10 +245,18 @@ def citacao_na_fonte(raw_text: str | None, fonte: str | None) -> bool:
 
 
 def _artigo_antes_de(raw_text: str, alvos: list[str]) -> bool:
-    """O artigo "um"/"uma" vem imediatamente antes de uma destas palavras?"""
+    """O artigo "um"/"uma" vem antes de uma destas palavras, no máximo com um adjetivo no
+    meio ("uma boa colher de sopa")?
+
+    Colado importa: em "um pouco de azeite, umas duas colheres" o artigo não quantifica a
+    colher, e é por isso que a distância não pode ser livre. Com "de" no meio a palavra já
+    fica a três tokens — é o que separa "um ovo" (contagem) de "um fio de azeite" (nada).
+    """
     tokens = _palavras(raw_text)
     return any(
-        t in ARTIGOS and i + 1 < len(tokens) and _presente(tokens[i + 1], alvos)
+        t in ARTIGOS and any(
+            j < len(tokens) and _presente(tokens[j], alvos) for j in (i + 1, i + 2)
+        )
         for i, t in enumerate(tokens)
     )
 
