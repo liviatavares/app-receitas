@@ -85,6 +85,33 @@ receita nasce `incomplete`, com link para o vídeo. Nunca "1 xícara" por
 estimativa. Reordenar e enxugar o modo de preparo é permitido;
 **acrescentar não é**.
 
+### Carne entra sozinha na no-list
+
+Quem usa o app é vegetariana e guarda receita com carne de propósito, para
+adaptar depois. Então a no-list ganha os nomes de carne **sozinha, na hora em
+que o ingrediente nasce** — não é preciso digitar frango, e depois salmão, e
+depois peito de peru, um a um, conforme eles aparecem.
+
+A lista mora na tabela `nome_restrito`: **80 nomes**, revisados nome por nome
+pela dona, de boi e porco a peixe, embutidos, vísceras e os caldos. Nome novo é
+pedido novo. A regra é um **trigger do banco** (`ingredientes_restritos`),
+porque o ingrediente nasce em duas portas e em duas linguagens — o worker, em
+Python, e a tela, em TypeScript — e regra escrita duas vezes é regra que
+diverge em silêncio.
+
+**`carne de caju` e `carne de jaca` estão fora da lista de propósito**, e o
+casamento é exato sobre `normalize_ingredient`, nunca por semelhança. Medido
+neste banco: `carne de caju` × `carne` dá **0.50**, `carne de jaca` × `carne`
+dá **0.43**, `carne de soja` dá **0.43** — todos acima do limiar 0.4 que o
+projeto usa, e `carne moída` × `carne` dá os mesmos **0.50**. Ou seja: o prato
+vegetariano **empata** com a carne moída, e nenhum limiar separa os dois.
+Substring tem o mesmo defeito, porque "carne de caju" contém "carne". Deixar um
+nome escapar custa dois cliques; marcar prato vegetariano como carne faz o app
+mentir sobre a comida dela.
+
+Tirar um nome da no-list é **definitivo**: o trigger é só de `insert`, então o
+que ela tirou não volta sozinho.
+
 ---
 
 ## Estado
