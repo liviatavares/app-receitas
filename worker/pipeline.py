@@ -162,10 +162,13 @@ def processar_link(cli: Client, item: db.ItemFila, cfg: Config, *, etiquetas: li
     """
     etapas = etapas or ETAPAS_PADRAO
     destino = Path(cfg.dir_trabalho) / item.id
-    destino.mkdir(parents=True, exist_ok=True)
     legenda = None  # pode já estar lida quando a falha vem depois do download
     try:
         try:
+            # O `mkdir` está DENTRO do try: a linha já está `processing`, e disco cheio ou
+            # `dir_trabalho` não gravável sob systemd levantaria aqui, abortando a passada
+            # com a linha presa — a porta que sobrou do mesmo defeito da gravação.
+            destino.mkdir(parents=True, exist_ok=True)
             item_midia = etapas.baixar(item.url, destino, cfg)
             texto, bruta, idioma, imagens, legenda = _extrair_da_midia(item_midia, etapas)
             if _ha_fonte(texto, legenda, imagens):
@@ -181,6 +184,15 @@ def processar_link(cli: Client, item: db.ItemFila, cfg: Config, *, etiquetas: li
             registrar_observacoes(item.url, receita)
             db.concluir(cli, item.id)
             return "done"
+        except KeyboardInterrupt:
+            # Ela VAI interromper uma passada de horas. Sem isto a linha fica `processing`
+            # até a varredura da passada seguinte, e nesse meio tempo a tela mostra
+            # "processando" sem erro e sem botão. `devolver_abandonadas` é a mesma varredura
+            # (a interrompida é, por definição, a única em `processing`), e ela não gasta
+            # tentativa — interrupção da dona não é tentativa queimada.
+            log.warning("%s: interrompida; devolvendo para a fila", item.url)
+            db.devolver_abandonadas(cli)
+            raise
         except Exception as erro:
             # A gravação está DENTRO do try de propósito: se ela explodir no meio, a linha
             # tem de voltar para a fila. Deixá-la `processing` seria prendê-la para sempre —
@@ -237,6 +249,12 @@ def processar_transcricao_colada(cli: Client, receita: dict, cfg: Config, *,
         gravacao.gravar(cli, url=url, extraida=extraida, transcricao=None, legenda=legenda)
         registrar_observacoes(url, extraida)
         return "done"
+    except KeyboardInterrupt:
+        # Mesmo motivo de `processar_link`: a receita interrompida ficaria "sendo extraída"
+        # na tela, sem nada que a mova.
+        log.warning("%s: interrompida; devolvendo para a fila", url)
+        db.devolver_abandonadas(cli)
+        raise
     except Exception as erro:
         # Gravação inclusa, pelo mesmo motivo de `processar_link`: sem isto a receita ficaria
         # `processing` para sempre — `processing` não é reivindicável, então ela nunca mais
@@ -256,6 +274,13 @@ def drenar_uma_vez(cli: Client, cfg: Config, *, etapas: Etapas | None = None,
     transcrições coladas vem primeiro porque é barata — não baixa nem transcreve nada — e
     porque é a fila em que a dona acabou de agir e está esperando o resultado.
     """
+    # Varredura primeiro: com um worker só, qualquer linha em `processing` é de uma passada
+    # que morreu sem fechá-la, e não há ninguém para fechá-la depois. Ver
+    # `db.devolver_abandonadas`, inclusive o aviso para quem puser um segundo worker.
+    abandonadas = db.devolver_abandonadas(cli)
+    if abandonadas:
+        log.warning("%d linha(s) presa(s) em processing de uma passada anterior: "
+                    "devolvidas para a fila", abandonadas)
     etiquetas = etiquetas_do_banco(cli)   # uma vez por passada, não por item
     processadas = falhadas = 0
 

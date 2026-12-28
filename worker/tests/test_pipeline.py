@@ -137,7 +137,7 @@ class EtapasFalsas:
     # -- yt-dlp
     def baixar(self, url, destino, cfg):
         self.baixou = True
-        if isinstance(self.midia, Exception):
+        if isinstance(self.midia, BaseException):
             raise self.midia
         if isinstance(self.midia, _Slideshow):
             self.artefatos = [destino / f"{i}.jpg" for i in range(self.midia.quantidade)]
@@ -154,7 +154,7 @@ class EtapasFalsas:
     # -- Whisper
     def transcrever(self, caminho_audio):
         self.transcreveu = True
-        if isinstance(self.transcricao, Exception):
+        if isinstance(self.transcricao, BaseException):
             raise self.transcricao
         return self.transcricao
 
@@ -166,7 +166,7 @@ class EtapasFalsas:
         self.idioma_enviado = kwargs["idioma"]
         self.etiquetas_enviadas = list(kwargs["etiquetas"])
         self.extraiu_com_imagens = len(kwargs["imagens"] or [])
-        if isinstance(self.extracao, Exception):
+        if isinstance(self.extracao, BaseException):
             raise self.extracao
         self.cliente = _ClienteFalso(self.extracao, le_imagens=self.le_imagens)
         return extracao.extrair(**{**kwargs, "cliente": self.cliente})
@@ -267,7 +267,9 @@ def test_audio_estrangeiro_nao_vira_portugues_plausivel(cli, fila, cfg, etapas_f
 def test_falha_permanente_cria_a_receita_para_ela_colar(cli, fila, cfg, etapas_falsas):
     etapas_falsas.midia = midia.FalhaDownload("perfil privado", permanente=True)
     fila(URL)
-    pipeline.drenar_uma_vez(cli, cfg)
+    # A contagem é a única resposta que uma passada avulsa dá: com ela quebrada, 88 links
+    # todos falhados imprimiriam "88 processada(s), 0 falhada(s)".
+    assert pipeline.drenar_uma_vez(cli, cfg) == (0, 1)
     linha = linha_de(cli, _id_da_fila(cli, URL))
     assert linha["status"] == "failed" and linha["error"] == "perfil privado"
     assert linha["attempts"] == 0          # falha permanente não gasta tentativa
@@ -363,6 +365,93 @@ def test_artefatos_sao_apagados_tambem_quando_falha(cli, fila, cfg, etapas_falsa
     assert etapas_falsas.artefatos_existiam is True
     assert [c for c in etapas_falsas.artefatos if c.exists()] == []
     assert list(tmp_path.iterdir()) == []
+
+
+# --- linha presa em `processing` ---
+
+def _plantar_processando(cli, url, *, attempts=2):
+    """Uma linha como a passada que morreu no meio a deixou."""
+    return cli.table("import_queue").insert(
+        {"url": url, "source": "tiktok", "status": "processing", "attempts": attempts}
+    ).execute().data[0]["id"]
+
+
+def test_varredura_devolve_a_linha_presa_em_processing(cli, cfg, etapas_falsas):
+    """`processing` é pior que `failed`: a tela mostra "processando" sem erro e sem botão
+    (`retentar` é `.eq("status","failed")`), então ninguém move essa linha nunca mais. Com um
+    worker só, toda linha em `processing` é de uma passada que já morreu."""
+    item_id = _plantar_processando(cli, URL, attempts=2)
+    assert pipeline.drenar_uma_vez(cli, cfg) == (1, 0)
+    linha = linha_de(cli, item_id)
+    assert linha["status"] == "done"
+    assert linha["attempts"] == 2          # a tentativa aconteceu; a varredura não a zera
+
+
+def test_varredura_devolve_a_receita_colada_presa_em_processing(cli, cfg, etapas_falsas):
+    from conftest import AGORA, _iso
+    rid = cli.table("recipes").insert({
+        "source_url": URL, "title": "Receita", "status": "processing",
+        "raw_transcript": "bate os ovos", "transcript_pasted_at": _iso(AGORA),
+    }).execute().data[0]["id"]
+    pipeline.drenar_uma_vez(cli, cfg)
+    from conftest import recipe
+    assert recipe(cli, rid)["status"] != "processing"
+
+
+def test_varredura_nao_mexe_em_receita_sem_transcricao_colada(cli, cfg, etapas_falsas):
+    """Receita `processing` sem transcrição colada não é desta fila. Voltá-la para `pending`
+    diria "na fila de extração" sem haver fila nenhuma esperando por ela."""
+    rid = cli.table("recipes").insert(
+        {"source_url": URL, "title": "Receita", "status": "processing"}
+    ).execute().data[0]["id"]
+    pipeline.drenar_uma_vez(cli, cfg)
+    from conftest import recipe
+    assert recipe(cli, rid)["status"] == "processing"
+
+
+def test_mkdir_que_falha_nao_prende_a_linha(cli, fila, tmp_path, etapas_falsas):
+    """Disco cheio, ou `dir_trabalho` não gravável sob systemd, levanta no `mkdir` — depois
+    de a linha já estar `processing`. Fora do `try`, isso abortava a passada e prendia a
+    linha; cada execução seguinte prenderia mais uma."""
+    arquivo = tmp_path / "isto-e-um-arquivo"
+    arquivo.write_text("não sou diretório")
+    cfg_ruim = Config(supabase_url="x", service_role_key="y", dir_trabalho=arquivo)
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg_ruim)
+    linha = linha_de(cli, _id_da_fila(cli, URL))
+    assert linha["status"] == "pending" and linha["attempts"] == 1
+
+
+def test_ctrl_c_devolve_a_linha_sem_gastar_tentativa(cli, fila, cfg, etapas_falsas):
+    """Ela vai interromper uma passada de horas pelo menos uma vez. A linha volta para a
+    fila na hora — não na varredura da passada seguinte — e a interrupção não é tentativa."""
+    etapas_falsas.midia = KeyboardInterrupt()
+    fila(URL)
+    with pytest.raises(KeyboardInterrupt):
+        pipeline.drenar_uma_vez(cli, cfg)
+    linha = linha_de(cli, _id_da_fila(cli, URL))
+    assert linha["status"] == "pending" and linha["attempts"] == 0
+
+
+def test_falha_na_propria_escrita_de_fechamento_e_consertada_na_passada_seguinte(
+        cli, fila, cfg, etapas_falsas, monkeypatch):
+    """A quarta porta: se `db.falhar` for quem explode, nem o `except` fecha a linha. Nenhum
+    teste de gravação pega isso, porque a gravação não está nesse caminho — quem pega é a
+    varredura."""
+    etapas_falsas.midia = midia.FalhaDownload("perfil privado", permanente=True)
+    falhar_de_verdade = db.falhar
+    monkeypatch.setattr(db, "falhar",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("banco caiu")))
+    fila(URL)
+    with pytest.raises(RuntimeError):
+        pipeline.drenar_uma_vez(cli, cfg)
+    assert linha_de(cli, _id_da_fila(cli, URL))["status"] == "processing"
+    # NUNCA `monkeypatch.undo()` aqui: a fixture `etapas_falsas` usa a MESMA instância de
+    # monkeypatch, então `undo()` devolveria as etapas de verdade e a segunda passada rodaria
+    # o yt-dlp contra o TikTok (acontecido, e é como este comentário nasceu).
+    monkeypatch.setattr(db, "falhar", falhar_de_verdade)
+    pipeline.drenar_uma_vez(cli, cfg)
+    assert linha_de(cli, _id_da_fila(cli, URL))["status"] == "failed"
 
 
 # --- a segunda fila, e a fila vazia ---
@@ -516,6 +605,54 @@ def test_imagens_nao_lidas_aparecem_no_log(cli, fila, cfg, etapas_falsas, caplog
 
 # --- o comando ---
 
+@pytest.fixture
+def gguf_falso(tmp_path, monkeypatch):
+    """Um `.gguf` que existe no disco e cujo carregamento é neutralizado.
+
+    O carregamento de verdade é testado em
+    `test_comando_recusa_gguf_corrompido_sem_tocar_na_fila`, com um peso inválido de verdade;
+    aqui ele só não pode acontecer, porque estes testes falam de outra coisa."""
+    from worker import modelo_local
+    caminho = tmp_path / "modelo.gguf"
+    caminho.write_bytes(b"gguf")
+    monkeypatch.setattr(modelo_local.ClienteLocal, "carregar_modelo", lambda self: "modelo")
+    return caminho
+
+
+def test_comando_recusa_gguf_corrompido_sem_tocar_na_fila(cli, fila, cfg, tmp_path,
+                                                          monkeypatch, capsys):
+    """`verificar_backend` só vê que o arquivo EXISTE, e o `ClienteLocal` carrega
+    preguiçosamente. Um `.gguf` truncado passava pela checagem e só explodia depois do
+    primeiro download e da primeira transcrição — com um erro que `e_permanente` não
+    reconhece, logo transitório, logo três tentativas por link. Aqui o peso inválido é de
+    verdade: o llama.cpp o recusa com `ValueError` em ~2 s, sem abortar o processo."""
+    from worker import __main__ as comando
+    gguf = tmp_path / "truncado.gguf"
+    gguf.write_bytes(b"GGUF" + b"\x00" * 64)
+    chamadas = []
+    monkeypatch.setattr(config, "carregar", lambda: _com_modelo(cfg, gguf))
+    monkeypatch.setattr(pipeline, "drenar_uma_vez", lambda *a, **k: chamadas.append(1) or (0, 0))
+    fila(URL)
+    assert comando.principal([]) == 2
+    assert chamadas == []
+    linha = linha_de(cli, _id_da_fila(cli, URL))
+    assert linha["status"] == "pending" and linha["attempts"] == 0
+    assert "não carregou" in capsys.readouterr().err
+
+
+def test_comando_carrega_o_modelo_antes_de_tocar_na_fila(cfg, gguf_falso, monkeypatch):
+    """A ordem importa: carregar depois da reivindicação já teria custado download e
+    transcrição."""
+    from worker import __main__ as comando
+    ordem = []
+    monkeypatch.setattr(config, "carregar", lambda: _com_modelo(cfg, gguf_falso))
+    monkeypatch.setattr(comando, "carregar_backend", lambda c: ordem.append("carregou"))
+    monkeypatch.setattr(db, "cliente", lambda cfg: ordem.append("banco") or "cliente-falso")
+    monkeypatch.setattr(pipeline, "drenar_uma_vez",
+                        lambda *a, **k: ordem.append("drenou") or (0, 0))
+    comando.principal([])
+    assert ordem == ["carregou", "banco", "drenou"]
+
 def test_comando_sem_modelo_nao_encosta_na_fila(cli, fila, cfg, monkeypatch, capsys):
     """Sem `RECEITAS_MODELO_GGUF` o worker cairia na API paga, sem saldo, depois de baixar e
     transcrever cada vídeo: a fila inteira viraria `failed` depois de horas de trabalho."""
@@ -541,9 +678,8 @@ def test_comando_reclama_do_gguf_que_nao_esta_no_disco(cfg, monkeypatch, capsys)
     assert "modelo.gguf" in capsys.readouterr().err
 
 
-def test_comando_com_modelo_no_disco_drena_a_fila(cfg, tmp_path, monkeypatch, capsys):
-    gguf = tmp_path / "modelo.gguf"
-    gguf.write_bytes(b"gguf")
+def test_comando_com_modelo_no_disco_drena_a_fila(cfg, gguf_falso, monkeypatch, capsys):
+    gguf = gguf_falso
     from worker import __main__ as comando
     chamadas = []
     monkeypatch.setattr(config, "carregar", lambda: _com_modelo(cfg, gguf))
@@ -555,13 +691,12 @@ def test_comando_com_modelo_no_disco_drena_a_fila(cfg, tmp_path, monkeypatch, ca
     assert "1 processada(s)" in capsys.readouterr().out
 
 
-def test_comando_usa_o_modelo_local_e_nao_a_api(cfg, tmp_path, monkeypatch):
+def test_comando_usa_o_modelo_local_e_nao_a_api(cfg, gguf_falso, monkeypatch):
     """O cliente que chega em `extrair` é o do `.gguf`. Deixar `cliente=None` faria
     `extrair` montar o cliente da Anthropic por padrão — o silêncio que leva à API paga."""
     from worker import modelo_local
     from worker import __main__ as comando
-    gguf = tmp_path / "modelo.gguf"
-    gguf.write_bytes(b"gguf")
+    gguf = gguf_falso
     chamadas = []
     monkeypatch.setattr(config, "carregar", lambda: _com_modelo(cfg, gguf))
     monkeypatch.setattr(db, "cliente", lambda cfg: "cliente-falso")
@@ -570,14 +705,12 @@ def test_comando_usa_o_modelo_local_e_nao_a_api(cfg, tmp_path, monkeypatch):
     assert isinstance(chamadas[0]["cliente"], modelo_local.ClienteLocal)
 
 
-def test_comando_nao_afoga_o_log_em_linhas_de_http(cfg, tmp_path, monkeypatch):
+def test_comando_nao_afoga_o_log_em_linhas_de_http(cfg, gguf_falso, monkeypatch):
     """O supabase-py registra uma linha INFO por requisição HTTP, dezenas por receita. Sem
     calar o httpx, o log do guarda — o instrumento que vai dar a taxa de null falso — some
     no meio delas."""
-    gguf = tmp_path / "modelo.gguf"
-    gguf.write_bytes(b"gguf")
     from worker import __main__ as comando
-    monkeypatch.setattr(config, "carregar", lambda: _com_modelo(cfg, gguf))
+    monkeypatch.setattr(config, "carregar", lambda: _com_modelo(cfg, gguf_falso))
     monkeypatch.setattr(db, "cliente", lambda cfg: "cliente-falso")
     monkeypatch.setattr(pipeline, "drenar_uma_vez", lambda *a, **k: (0, 0))
     logging.getLogger("httpx").setLevel(logging.NOTSET)
@@ -585,9 +718,8 @@ def test_comando_nao_afoga_o_log_em_linhas_de_http(cfg, tmp_path, monkeypatch):
     assert logging.getLogger("httpx").level == logging.WARNING
 
 
-def test_comando_em_watch_repete_e_espera_o_intervalo(cfg, tmp_path, monkeypatch):
-    gguf = tmp_path / "modelo.gguf"
-    gguf.write_bytes(b"gguf")
+def test_comando_em_watch_repete_e_espera_o_intervalo(cfg, gguf_falso, monkeypatch):
+    gguf = gguf_falso
     from worker import __main__ as comando
     passadas, esperas = [], []
 

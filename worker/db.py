@@ -105,3 +105,33 @@ def esgotar(cli: Client, item_id: str, mensagem: str) -> None:
     cli.table("import_queue").update(
         {"status": "failed", "attempts": atual["attempts"] + 1, "error": mensagem}
     ).eq("id", item_id).eq("status", "processing").execute()
+
+
+def devolver_abandonadas(cli: Client) -> int:
+    """Devolve para `pending` tudo que ficou em `processing`, nas duas filas. Devolve quantas.
+
+    **Com um worker só, `processing` é por definição linha abandonada**: ninguém a está
+    processando, porque a passada que a reivindicou não existe mais. Ela fica assim quando a
+    passada morre entre o `processing` e o fechamento — disco cheio no `mkdir`, `Ctrl-C`, ou a
+    própria escrita de fechamento falhando. E linha presa em `processing` é pior que linha
+    falhada: a tela de importar mostra "processando" sem erro e sem botão (`retentar` é
+    `.eq("status", "failed")`), então ninguém a move nunca mais.
+
+    `attempts` NÃO é zerado: a tentativa aconteceu, e zerar faria um link que falha sempre
+    rodar para sempre.
+
+    Não há recorte por tempo ("`processing` há mais de N minutos") de propósito: com um worker
+    só o relógio não compra nada e abriria janela para roubar linha viva.
+
+    **ATENÇÃO, se um dia houver um segundo worker:** esta varredura passa a roubar a linha que
+    o outro está processando, e aí ela precisa de recorte por tempo (ou de `locked_by`). Junto
+    com isso, o `attempts` de `devolver_para_fila` e de `esgotar` precisa virar incremento
+    atômico — o comentário em `devolver_para_fila` já avisa disso pelo mesmo motivo.
+    """
+    fila = cli.table("import_queue").update({"status": "pending"}) \
+        .eq("status", "processing").execute().data
+    # Nas receitas, o mesmo recorte da reivindicação: `processing` sem transcrição colada não
+    # é linha desta fila, e voltar para `pending` diria "na fila de extração" sem ser verdade.
+    receitas = cli.table("recipes").update({"status": "pending"}) \
+        .eq("status", "processing").not_.is_("transcript_pasted_at", "null").execute().data
+    return len(fila) + len(receitas)

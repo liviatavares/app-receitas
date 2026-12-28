@@ -49,6 +49,32 @@ def construir_cliente(cfg: Config, modelo: str):
     return modelo_local.ClienteLocal(caminho=cfg.caminho_modelo.expanduser())
 
 
+def carregar_backend(cliente) -> None:
+    """Carrega o peso AGORA, antes de a fila ser tocada.
+
+    `verificar_backend` só vê que o arquivo existe, e o `ClienteLocal` carrega
+    preguiçosamente — no primeiro pedido. Um `.gguf` truncado (download interrompido) ou
+    corrompido passa pela checagem e só explode **depois** do primeiro download e da primeira
+    transcrição, com um erro do llama.cpp que `pipeline.e_permanente` não reconhece: logo
+    transitório, logo três tentativas por link, logo 264 ciclos de download e transcrição
+    para a fila inteira terminar em `failed`. É o mesmo desastre que a checagem existe para
+    impedir, entrando por outra porta.
+
+    Carregar custa segundos, uma vez por processo, e o modelo fica quente para a primeira
+    receita — não é só checagem, é trabalho adiantado.
+    """
+    if cliente is None:
+        return  # --modelo anthropic: não há peso local a carregar
+    try:
+        cliente.carregar_modelo()
+    except Exception as erro:
+        raise ErroDeConfiguracao(
+            f"o modelo local não carregou: {type(erro).__name__}: {erro}. O arquivo existe, "
+            "mas o llama.cpp não o aceitou — download truncado ou peso corrompido. Baixe o "
+            "`.gguf` de novo (ver a seção 'O worker' no README). Nenhum item da fila foi tocado."
+        ) from erro
+
+
 def _argumentos(argv):
     p = argparse.ArgumentParser(
         prog="python -m worker",
@@ -70,10 +96,13 @@ def principal(argv=None, *, dormir=time.sleep) -> int:
     cfg = config.carregar()
     try:
         verificar_backend(cfg, args.modelo)
+        cliente = construir_cliente(cfg, args.modelo)
+        # Antes de `db.cliente`, de propósito: nada que possa recusar a extração pode
+        # acontecer depois de a primeira linha estar reivindicada.
+        carregar_backend(cliente)
     except ErroDeConfiguracao as erro:
         print(f"worker: {erro}", file=sys.stderr)
         return 2
-    cliente = construir_cliente(cfg, args.modelo)
     cli = db.cliente(cfg)
     try:
         while True:
