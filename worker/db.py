@@ -59,9 +59,13 @@ def reivindicar_da_fila(cli: Client, *, ignorar=(), antes_do_update=lambda: None
     )
 
 
-def reivindicar_transcricao_colada(cli: Client) -> dict | None:
+def reivindicar_transcricao_colada(cli: Client, *, ignorar=()) -> dict | None:
+    """`ignorar`: mesma forma e mesmo nome de `reivindicar_da_fila`, e pelo mesmo motivo —
+    `pending` não é fim de fila, então sem isto a passada pode reivindicar de novo uma receita
+    que ela já tocou."""
     return _reivindicar(
-        cli, "recipes", lambda q: q.not_.is_("transcript_pasted_at", "null")
+        cli, "recipes", lambda q: q.not_.is_("transcript_pasted_at", "null"),
+        ignorar=set(ignorar),
     )
 
 

@@ -297,9 +297,11 @@ def drenar_uma_vez(cli: Client, cfg: Config, *, etapas: Etapas | None = None,
                    cliente=None) -> tuple[int, int]:
     """Drena as duas filas até as duas estarem vazias. Devolve `(processadas, falhadas)`.
 
-    Cada linha é tocada no máximo uma vez por passada (regra 1 do módulo). A fila das
-    transcrições coladas vem primeiro porque é barata — não baixa nem transcreve nada — e
-    porque é a fila em que a dona acabou de agir e está esperando o resultado.
+    Cada linha é tocada no máximo uma vez por passada (regra 1 do módulo), e as duas filas
+    cumprem isso do mesmo jeito: um conjunto de ids já tocados, passado como `ignorar` para a
+    reivindicação. A fila das transcrições coladas vem primeiro porque é barata — não baixa nem
+    transcreve nada — e porque é a fila em que a dona acabou de agir e está esperando o
+    resultado.
     """
     # Varredura primeiro: com um worker só, qualquer linha em `processing` é de uma passada
     # que morreu sem fechá-la, e não há ninguém para fechá-la depois. Ver
@@ -311,9 +313,16 @@ def drenar_uma_vez(cli: Client, cfg: Config, *, etapas: Etapas | None = None,
     etiquetas = etiquetas_do_banco(cli)   # uma vez por passada, não por item
     processadas = falhadas = 0
 
-    # Receita que volta de `gravar` nunca fica `pending` (o status recalculado é
-    # complete/incomplete/failed), então esta fila não se realimenta dentro da passada.
-    while (colada := db.reivindicar_transcricao_colada(cli)) is not None:
+    # `vistos` nas DUAS filas, e aqui ele é no-op hoje: receita que volta de `gravar` nunca
+    # fica `pending` (o status recalculado é complete/incomplete/failed), então esta fila não
+    # se realimenta dentro da passada. Ele está aqui porque esse invariante mora em OUTRO
+    # módulo, e invariante de outro módulo não é proteção: é uma aposta. Um ramo `pending`
+    # futuro em `gravacao._recalcular_status` — mudança inocente, dois módulos de distância —
+    # faria a passada girar para sempre nesta receita, e laço infinito não falha: trava.
+    coladas_vistas: set[str] = set()
+    while (colada := db.reivindicar_transcricao_colada(
+            cli, ignorar=coladas_vistas)) is not None:
+        coladas_vistas.add(colada["id"])   # antes de processar, como na fila dos links
         try:
             estado = processar_transcricao_colada(cli, colada, cfg, etiquetas=etiquetas,
                                                   etapas=etapas, cliente=cliente)

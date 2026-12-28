@@ -521,22 +521,39 @@ def test_linha_envenenada_na_fila_das_coladas_nao_entope(cli, receita_curada, cf
     assert _erros_com_traceback(caplog), "o erro não previsto tem de sair como ERROR com traceback"
 
 
-@pytest.mark.parametrize("desfecho", ["extraiu", "sem_fonte", "falhou"])
-def test_nenhum_desfecho_da_fila_das_coladas_devolve_a_receita_para_pending(
-        cli, receita_curada, cfg, etapas_falsas, desfecho):
-    """O invariante que impede esta fila de laçar, e que mora em dois módulos: ela não tem
-    `vistos`, então o que a segura é `gravacao._recalcular_status` nunca produzir `pending`.
-    Um ramo `pending` futuro ali faria a passada girar para sempre numa receita só — e o
-    comentário do laço afirma esse invariante sem nenhum teste o travando."""
-    from conftest import AGORA, recipe
-    texto = "bate os ovos"
-    if desfecho == "sem_fonte":
-        texto = "♪♪♪"
-    elif desfecho == "falhou":
-        etapas_falsas.extracao = RuntimeError("extração falhou")
-    rid = receita_curada(status="pending", raw_transcript=texto, transcript_pasted_at=AGORA)
-    pipeline.drenar_uma_vez(cli, cfg)
-    assert recipe(cli, rid)["status"] in ("complete", "incomplete", "failed")
+def test_a_passada_nao_toca_a_mesma_receita_colada_duas_vezes(cli, receita_curada, cfg,
+                                                              etapas_falsas, monkeypatch):
+    """Regra 1 do módulo na fila das coladas: uma passada toca cada receita no máximo uma vez.
+
+    A regra existe para as duas filas e até agora só a dos links a cumpria estruturalmente. O
+    que segurava esta era um invariante de OUTRO módulo — nenhum desfecho de `gravacao` devolve
+    a receita a um estado reivindicável —, e invariante de outro módulo não é proteção: é uma
+    aposta. Com `vistos` o laço fica incapaz de tocar a mesma receita duas vezes, aconteça o que
+    acontecer com o status.
+
+    **O teto de três existe para este teste poder MORRER.** O defeito que a regra impede é
+    laço infinito, e laço infinito não falha: trava — e teste que trava não aparece como
+    vermelho (foi o que me custou o erro do S3). O fake devolve a receita a `pending` três
+    vezes e então para, então sem `vistos` o teste falha em `tocadas == [rid]` com a lista
+    cheia, rápido e legível, em vez de pendurar a suíte."""
+    from conftest import AGORA
+    real = pipeline.processar_transcricao_colada
+    tocadas = []
+
+    def processar(cli_, receita, cfg_, **kw):
+        tocadas.append(receita["id"])
+        estado = real(cli_, receita, cfg_, **kw)
+        if len(tocadas) <= 3:
+            # Simula o ramo `pending` futuro em `gravacao._recalcular_status`, que é a mudança
+            # inocente que hoje faria a passada girar para sempre numa receita só.
+            cli.table("recipes").update({"status": "pending"}).eq("id", receita["id"]).execute()
+        return estado
+
+    monkeypatch.setattr(pipeline, "processar_transcricao_colada", processar)
+    rid = receita_curada(status="pending", raw_transcript="bate os ovos",
+                         transcript_pasted_at=AGORA)
+    assert pipeline.drenar_uma_vez(cli, cfg) == (1, 0)
+    assert tocadas == [rid], "a passada reivindicou a mesma receita colada mais de uma vez"
 
 
 # --- a segunda fila, e a fila vazia ---

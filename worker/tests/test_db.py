@@ -135,3 +135,15 @@ def test_reivindicar_pula_as_linhas_ja_tocadas_na_passada(cli, fila):
     segundo = db.reivindicar_da_fila(cli, ignorar={primeiro.id})
     assert segundo.url.endswith("/2")
     assert db.reivindicar_da_fila(cli, ignorar={primeiro.id, segundo.id}) is None
+
+
+def test_reivindicar_colada_pula_as_receitas_ja_tocadas_na_passada(cli, receita_curada):
+    """Mesmo `ignorar` da fila dos links, mesma forma, mesmo nome — e é a metade de baixo do
+    que impede a fila das coladas de laçar: sem ele, `vistos` no laço não teria onde agir."""
+    from conftest import AGORA
+    primeira = receita_curada(source_url="https://www.tiktok.com/@c/video/1", status="pending",
+                              raw_transcript="bate os ovos", transcript_pasted_at=AGORA)
+    segunda = receita_curada(source_url="https://www.tiktok.com/@c/video/2", status="pending",
+                             raw_transcript="bate os ovos", transcript_pasted_at=AGORA)
+    assert db.reivindicar_transcricao_colada(cli, ignorar={primeira})["id"] == segunda
+    assert db.reivindicar_transcricao_colada(cli, ignorar={primeira, segunda}) is None
