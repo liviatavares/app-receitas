@@ -825,11 +825,24 @@ def test_comando_em_watch_reconfere_o_dir_a_cada_passada(cfg, gguf_falso, tmp_pa
     """Conferir só na partida não basta: sob `--watch` o diretório pode deixar de ser gravável
     DEPOIS — disco enchendo, permissão mudada — e aí volta o defeito inteiro (`OSError` por
     link, transitório, fila inteira em `failed`). A segunda passada tem de ser recusada antes
-    de reivindicar qualquer coisa."""
+    de reivindicar qualquer coisa.
+
+    O `dormir` conta, como em `test_comando_em_watch_repete_e_espera_o_intervalo`, e isso é o
+    teste e não enfeite: com um `dormir` idempotente (`lambda s: trabalho.chmod(0o500)`) a
+    ausência da checagem não produz condição de saída nenhuma, e o laço gira para sempre — o
+    teste TRAVA em vez de falhar, que é prova nenhuma. Aqui a segunda espera é a prova de que a
+    segunda passada NÃO foi recusada, e ela sai por asserção em milissegundos."""
     from worker import __main__ as comando
     trabalho = tmp_path / "trabalho"
     trabalho.mkdir()
-    passadas = []
+    passadas, esperas = [], []
+
+    def dormir(_s):
+        esperas.append(1)
+        if len(esperas) == 1:
+            trabalho.chmod(0o500)   # entre a primeira e a segunda passada
+        else:
+            raise AssertionError("a segunda passada não foi recusada")
     try:
         monkeypatch.setattr(config, "carregar", lambda: Config(
             supabase_url="x", service_role_key="y", dir_trabalho=trabalho,
@@ -837,8 +850,7 @@ def test_comando_em_watch_reconfere_o_dir_a_cada_passada(cfg, gguf_falso, tmp_pa
         monkeypatch.setattr(db, "cliente", lambda cfg: "cliente-falso")
         monkeypatch.setattr(pipeline, "drenar_uma_vez",
                             lambda *a, **k: passadas.append(1) or (0, 0))
-        # entre a primeira e a segunda passada, o diretório deixa de ser gravável
-        assert comando.principal(["--watch"], dormir=lambda s: trabalho.chmod(0o500)) == 2
+        assert comando.principal(["--watch"], dormir=dormir) == 2
         assert len(passadas) == 1
         assert "diretório de trabalho" in capsys.readouterr().err
     finally:
