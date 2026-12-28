@@ -19,7 +19,8 @@ class ItemFila:
     attempts: int
 
 
-def _reivindicar(cli: Client, tabela: str, filtro, *, antes_do_update=lambda: None) -> dict | None:
+def _reivindicar(cli: Client, tabela: str, filtro, *, ignorar=(),
+                 antes_do_update=lambda: None) -> dict | None:
     """Pega a linha mais antiga elegível e a muda para `processing`.
 
     O UPDATE só vale se a linha ainda estiver `pending`: se outra passada ganhou,
@@ -31,7 +32,10 @@ def _reivindicar(cli: Client, tabela: str, filtro, *, antes_do_update=lambda: No
     """
     candidatos = filtro(cli.table(tabela).select("id")).eq("status", "pending") \
         .order("created_at").execute().data
-    for c in candidatos:
+    # `ignorar` é filtrado aqui, não na query: a lista cresce com a passada (88 links = 88
+    # ids) e um `not.in.(...)` com ela inteira engorda a URL do PostgREST sem necessidade,
+    # já que esta consulta devolve todos os candidatos de qualquer jeito.
+    for c in (c for c in candidatos if c["id"] not in ignorar):
         antes_do_update()
         res = (
             cli.table(tabela).update({"status": "processing"})
@@ -45,9 +49,8 @@ def _reivindicar(cli: Client, tabela: str, filtro, *, antes_do_update=lambda: No
 def reivindicar_da_fila(cli: Client, *, ignorar=(), antes_do_update=lambda: None) -> ItemFila | None:
     """`ignorar`: ids que esta passada já tocou. Uma falha transitória devolve a linha para
     `pending`, e sem isto a mesma passada a pegaria de novo até gastar as três tentativas."""
-    ids = list(ignorar)
-    filtro = (lambda q: q.not_.in_("id", ids)) if ids else (lambda q: q)
-    linha = _reivindicar(cli, "import_queue", filtro, antes_do_update=antes_do_update)
+    linha = _reivindicar(cli, "import_queue", lambda q: q, ignorar=set(ignorar),
+                         antes_do_update=antes_do_update)
     if linha is None:
         return None
     return ItemFila(

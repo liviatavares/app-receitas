@@ -176,12 +176,17 @@ def processar_link(cli: Client, item: db.ItemFila, cfg: Config, *, etiquetas: li
                 # transcrição guardada, que é o estado em que a tela oferece colar a legenda.
                 log.info("%s: sem transcrição útil e sem legenda — não chamei o modelo", item.url)
                 receita = ReceitaExtraida(receita_encontrada=False)
+            gravacao.gravar(cli, url=item.url, extraida=receita, transcricao=bruta,
+                            legenda=legenda)
+            registrar_observacoes(item.url, receita)
+            db.concluir(cli, item.id)
+            return "done"
         except Exception as erro:
+            # A gravação está DENTRO do try de propósito: se ela explodir no meio, a linha
+            # tem de voltar para a fila. Deixá-la `processing` seria prendê-la para sempre —
+            # `processing` não é reivindicável, e a tela só devolve para `pending` o que
+            # falhou. A reextração é idempotente, então tentar de novo é seguro.
             return _fechar_falha(cli, item, erro, cfg=cfg, legenda=legenda)
-        gravacao.gravar(cli, url=item.url, extraida=receita, transcricao=bruta, legenda=legenda)
-        registrar_observacoes(item.url, receita)
-        db.concluir(cli, item.id)
-        return "done"
     finally:
         # Vale para todos os caminhos, inclusive a falha: o vídeo baixado é lixo de ~5 MB
         # por link e não há nada nele que a próxima tentativa aproveite.

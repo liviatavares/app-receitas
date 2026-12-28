@@ -333,6 +333,19 @@ def test_erro_de_cobranca_nao_gasta_as_tres_tentativas(cli, fila, cfg, etapas_fa
     assert linha["status"] == "failed" and linha["attempts"] == 0
 
 
+def test_falha_ao_gravar_devolve_a_linha_em_vez_de_prende_la(cli, fila, cfg, etapas_falsas,
+                                                            monkeypatch):
+    """Explosão no meio da gravação não pode deixar a linha `processing`: esse estado não é
+    reivindicável e a tela só devolve para `pending` o que está `failed` — a linha ficaria
+    presa para sempre. A reextração é idempotente, então voltar para a fila é seguro."""
+    monkeypatch.setattr(gravacao, "gravar",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("banco caiu")))
+    fila(URL)
+    pipeline.drenar_uma_vez(cli, cfg)
+    linha = linha_de(cli, _id_da_fila(cli, URL))
+    assert linha["status"] == "pending" and linha["attempts"] == 1
+
+
 # --- os artefatos ---
 
 def test_artefatos_sao_apagados_no_fim(cli, fila, cfg, etapas_falsas, tmp_path):
