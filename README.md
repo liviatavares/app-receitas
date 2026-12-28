@@ -364,20 +364,39 @@ IP — fecha na primeira, sem gastar as três tentativas em download e CPU.
 receita quebrada: o erro de cada linha, na tela de importar, vai dizer
 `Your IP address is blocked from accessing this post`. O TikTok já respondeu
 isso nesta máquina (22/12 e 27/12). Não há o que consertar no worker — é
-esperar, ou trocar de rede, e usar o botão *Tentar de novo*. Por isso o
-bloqueio fecha a linha na primeira tentativa em vez de gastar três: o desfecho
-é o mesmo, e a diferença é descobrir em minutos em vez de numa noite.
+esperar, ou trocar de rede, e então mandar de novo.
+
+**E mandar de novo hoje é um botão por linha.** *Tentar de novo* é um `<form>`
+por linha da fila, então 88 falhadas são 88 cliques; colar os links outra vez
+**não** resolve, porque a tela não enfileira link que já tem receita (e a falha
+permanente cria a receita, de propósito, para você poder colar a transcrição).
+Dá para devolver tudo de uma vez pelo Studio
+(`update import_queue set status = 'pending' where status = 'failed'`), e um
+botão "tentar todas as falhadas" está anotado como trabalho pendente no app.
+
+Mesmo assim o bloqueio fecha a linha já na primeira tentativa em vez de gastar
+três: descobrir em minutos, com a explicação na tela, vale mais do que três
+tentativas que não têm como dar certo.
 
 Depois da fila dos links, a mesma passada drena a **segunda fila**: as receitas
 em que você colou a transcrição à mão. Essas não baixam nem transcrevem nada —
 o texto já está no banco.
 
-Se uma passada morrer no meio — `Ctrl-C`, disco cheio, banco fora do ar — a
-linha que estava sendo processada **volta para a fila**: na hora, se foi
-`Ctrl-C`, e no começo da passada seguinte em qualquer outro caso. É importante
-porque linha parada em "processando" é a única que a tela não consegue mover
-(o botão *Tentar de novo* só alcança as que falharam). Interromper não gasta
-tentativa.
+Se uma passada morrer no meio, a linha que estava sendo processada **volta para
+a fila** — e isso importa porque linha parada em "processando" é a única que a
+tela não consegue mover: o botão *Tentar de novo* só alcança as que falharam.
+São dois caminhos:
+
+- **`Ctrl-C`** devolve a linha na hora e **não gasta tentativa**. Interromper
+  uma carga de horas é esperado, não é erro.
+- **Qualquer outra morte** (o banco caiu bem na hora de fechar a linha, por
+  exemplo) deixa a linha parada, e o começo da passada seguinte a devolve para
+  a fila, com as tentativas que ela já tinha. Um erro que só uma linha dispara
+  não derruba a passada: aquela linha é marcada como falha e as outras seguem.
+
+Disco cheio e diretório sem permissão não entram nessa lista porque nem chegam
+lá: são conferidos na partida, junto com o modelo, e o comando se recusa a
+rodar (ver "Configurar").
 
 O diretório de trabalho (`~/.cache/receitas-worker` por padrão) é apagado ao
 fim de cada linha, inclusive quando ela falha: o áudio baixado é lixo e a
@@ -422,9 +441,15 @@ ocupada, são duas outras coisas:
 - **carga concorrente**: com a máquina em carga ~12 (Chrome aberto em
   paralelo), as extrações foram de 105 a 210 s, média ~155.
 
-Daí a faixa honesta para **as 88 de uma vez: 1,2 a 4,3 h só de extração**, com
-a transcrição por cima (o único número medido dela é 5 s para um áudio de
-3,8 s; vídeo de verdade ainda não foi cronometrado).
+Daí a faixa honesta para **as 88 de uma vez, só de extração: de 1,2 h a 3,8 h**
+— 88 × 50 s com a máquina quieta, 88 × 155 s com ela em carga pesada. No pior
+caso individual medido (210 s) seriam 5,1 h. A transcrição vem por cima: o
+único número medido dela é 5 s para um áudio de 3,8 s, e vídeo de verdade ainda
+não foi cronometrado.
+
+(O `task-4b-report.md` cita "1,2 a 4,3 h"; o teto de lá sai de uma média de
+~175 s que esta seção não usa mais, porque a medição que a sustentava era de
+execuções isoladas e não da bateria.)
 
 Ou seja: é lote para deixar rodando, não coisa de esperar na tela — e vale
 rodar com o computador parado, não enquanto você usa. Depois da primeira
