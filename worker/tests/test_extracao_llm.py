@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 
 import medicao
-from worker import extracao
+from worker import evidencia, extracao
 from worker.config import Config
 from worker.modelo_local import ClienteLocal
 
@@ -131,6 +131,31 @@ def test_as_fontes_de_medicao_sao_o_que_dizem_ser():
     legenda = _fonte("legenda_carrossel.txt")
     for dita in ("500 g de macarrão", "1 lata de creme de leite", "200 g de queijo mussarela", "orégano a gosto"):
         assert dita in legenda, dita
+
+
+def test_rodar_devolve_a_saida_crua_do_modelo_e_nao_a_que_o_guarda_degradou(rodar, monkeypatch):
+    """A rede do conserto da cegueira, e ela tem de ser `not llm`: se `rodar` devolvesse a receita
+    já degradada, toda asserção de invenção desta bateria ficaria verde porque o guarda da Task 4c
+    limpou antes da medição — e o verde falso só apareceria depois de 34 minutos de CPU, idêntico
+    ao verde verdadeiro. Aqui o modelo é substituído por uma saída inventada conhecida.
+    """
+    fonte = _fonte("transcricao_citacao.txt")
+    inventada = {"canonical_name": "leite de coco", "quantity": 1.0, "unit": "unidade",
+                 "raw_text": "um leite de coco, uns duzentos ml"}
+
+    def _extrair_com_guarda(**kwargs):
+        r = extracao.ReceitaExtraida(
+            receita_encontrada=True, title="bolo de laranja", servings=1,
+            ingredients=[extracao.IngredienteExtraido(**inventada)])
+        evidencia.aplicar(r, fonte=kwargs["texto"])  # o guarda de produção, de verdade
+        assert r.ingredients[0].quantity is None, "o guarda tem de ter degradado, senão nada é medido"
+        return r
+
+    monkeypatch.setattr(extracao, "extrair", _extrair_com_guarda)
+    medida = rodar("citacao", fonte, 0)
+    assert (medida.ingredients[0].quantity, medida.ingredients[0].unit) == (1.0, "unidade")
+    assert medida.servings == 1
+    assert medicao.invencoes(medida, fonte), "a bateria tem de enxergar a invenção que o modelo fez"
 
 
 @pytest.mark.parametrize("nome", TODAS_AS_FONTES)

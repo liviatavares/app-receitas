@@ -261,6 +261,23 @@ def test_recombinacao_que_parece_citacao_reprova(raw_text):
     assert not evidencia.citacao_na_fonte(raw_text, FONTE_CITACAO)
 
 
+@pytest.mark.parametrize("raw_text,fonte", [
+    ("200 g de queijo", "Bota 200g de queijo ralado"),
+    ("500 g de macarrão", "Usa 500g de macarrão"),
+    ("250 gr de manteiga", "250gr de manteiga gelada"),
+    # Notação canônica brasileira: a fonte fala, o modelo escreve com parênteses. A citação
+    # curta é onde a métrica antiga doía mais — "1 colher (sopa)" valia 0,867 contra 1,000.
+    ("1 xícara (chá) de açúcar", "bota 1 xícara de chá de açúcar"),
+    ("1 colher (sopa) de sal", "junta 1 colher de sopa de sal"),
+    ("1 colher (sopa)", "junta 1 colher de sopa de sal"),
+])
+def test_unidade_colada_na_fonte_e_separada_na_citacao_passa(raw_text, fonte):
+    """`• 200g de queijo` é o formato mais comum de legenda do Instagram, e pôr o espaço é o que
+    o modelo faz. Com espaço e pontuação na conta da cobertura isso custava 0,067 e reprovava:
+    a receita chegava na tela sem medida nenhuma, sem ninguém ver o porquê."""
+    assert evidencia.citacao_na_fonte(raw_text, fonte)
+
+
 def test_citacao_remontada_fora_de_ordem_reprova():
     assert not evidencia.citacao_na_fonte("manteiga, uma colher de sopa", FONTE_CITACAO)
 
@@ -343,12 +360,40 @@ def test_servings_que_nao_bate_com_a_porcao_declarada_reprova(servings, fonte):
     assert not evidencia.servings_declarado(servings, fonte)
 
 
-def test_numero_longe_do_verbo_de_porcao_nao_declara_porcao():
+def test_numero_que_a_palavra_de_porcao_nao_rege_nao_declara_porcao():
     """"Serve bem" não diz quantas porções; as quatro colheres do fim da frase são medida de
-    ingrediente. Perto é perto: a janela existe para "serve de 4 a 6 pessoas", não para a frase."""
+    ingrediente. Colado é colado: a ponte existe para "serve de 4 a 6 pessoas", não para a frase.
+
+    A última asserção é um null falso conhecido e aceito: "dá para quatro" declara porção de
+    verdade, mas quem rege o número é "dá", e "dá" não entra no léxico porque aceitaria "dá dois
+    minutos no micro-ondas". Erro para o lado do null, que a spec aceita.
+    """
     fonte = "Serve bem. Bate tudo, bota dois ovos e depois quatro colheres de açúcar."
     assert not evidencia.servings_declarado(4, fonte)
-    assert evidencia.servings_declarado(4, "Serve bem, dá para quatro.")
+    assert evidencia.servings_declarado(4, "Serve bem, dá para quatro pessoas.")
+    assert not evidencia.servings_declarado(4, "Serve bem, dá para quatro.")
+
+
+@pytest.mark.parametrize("servings,fonte", [
+    (1, "Serve com um pouco de arroz."),
+    (1, "rende bastante, bota um ovo"),
+    (2, "Tempera e serve com dois ovos."),
+    (3, "Serve gelado. Bate três ovos."),
+])
+def test_numero_perto_do_verbo_de_porcao_mas_que_ele_nao_rege_reprova(servings, fonte):
+    """"serve com um molho por cima" não declara uma porção. Estar perto de "serve" não é ser
+    contado por "serve" — e `servings=1` é a invenção dominante deste campo."""
+    assert not evidencia.servings_declarado(servings, fonte)
+
+
+@pytest.mark.parametrize("servings,fonte", [
+    (1, "Essa receita serve uma pessoa."), (1, "Rende uma porção generosa."),
+])
+def test_artigo_colado_na_palavra_de_porcao_declara_porcao(servings, fonte):
+    """Com a regência exigida, o artigo colado na palavra de porção quase só aparece quando
+    declara mesmo. Suprimi-lo custaria estas duas sem fechar nenhuma aprovação falsa a mais —
+    as quatro de cima já caem pela regência."""
+    assert evidencia.servings_declarado(servings, fonte)
 
 
 def test_servings_nulo_nao_tem_o_que_checar():

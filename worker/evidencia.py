@@ -27,12 +27,16 @@ import unicodedata
 # de 1%. 2% cobre a classe inteira do decimal arredondado e ainda reprova 0,3 por 1/3 (10%).
 TOLERANCIA = 0.02
 
-# Limiar da checagem B. Escolhido por medição sobre as 293 citações reais da rodada 3 (todas
-# 1,000) contra as recombinações que a revisão nomeou (no máximo 0,893). Ver o relatório.
-LIMIAR_CITACAO = 0.95
+# Limiar da checagem B, no MEIO da banda viável medida: 293 citações reais da rodada 3 em 1,000,
+# paráfrase legítima mais baixa em 0,9444, recombinação mais alta em 0,8750. Folga de 0,035 para
+# baixo e 0,034 para cima. A primeira escolha (0,95) ficava no topo da banda e já reprovava
+# "200 g de queijo" citando "200g de queijo" — o formato mais comum de legenda. Ver o relatório.
+LIMIAR_CITACAO = 0.91
 
-# Quão perto do verbo de porção o número tem de estar, em palavras ("serve de 4 a 6 pessoas").
-JANELA_DA_PORCAO = 4
+# O número tem de estar COLADO na palavra de porção, com no máximo uma destas preposições de
+# quantidade no meio ("serve de 4 a 6 pessoas", "porção para quatro"). `com` fica de fora de
+# propósito: "serve com dois ovos" é acompanhamento, não porção — proximidade não é regência.
+_PONTES_DA_PORCAO = {"de", "a", "para", "pra", "por"}
 
 EXCECAO_DA_UNIDADE = "unidade"  # o prompt manda sintetizar "meio limão" como unit="unidade"
 ARTIGOS = {"um", "uma"}
@@ -220,8 +224,17 @@ def unidade_legivel(unidade: str | None, raw_text: str | None) -> bool:
 
 
 def _cobertura_ordenada(raw_text: str, fonte: str) -> float:
-    """Que fração dos caracteres da citação a fonte contém, na mesma ordem. Citação exata = 1."""
-    a, b = normalizar(raw_text), normalizar(fonte)
+    """Que fração dos caracteres da citação a fonte contém, na mesma ordem. Citação exata = 1.
+
+    Conta **só letra e dígito**: espaço e pontuação ficam de fora dos dois lados. Com eles na
+    conta, citar "200g de queijo" como "200 g de queijo" custava 0,067 de cobertura — e pôr o
+    espaço é exatamente o que um modelo faz, sobre o formato mais comum de legenda do Instagram
+    ("• 200g de queijo"). Medido: os três formatos colados e "1 xícara (chá) de açúcar" sobem de
+    0,917–0,944 para 1,000, enquanto as recombinações caem (0,818 -> 0,778; 0,893 -> 0,870), o
+    que alarga a banda viável nos dois lados ao mesmo tempo: de 0,024 para 0,069 de largura.
+    """
+    a = "".join(_PALAVRA.findall(normalizar(raw_text)))
+    b = "".join(_PALAVRA.findall(normalizar(fonte)))
     if not a:
         return 0.0
     blocos = difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks()
@@ -289,6 +302,18 @@ def um_justificado(*, unidade: str | None, raw_text: str | None, nome: str) -> b
     return _artigo_antes_de(raw_text, _conteudo(nome)) and not outro_numero
 
 
+def _vizinhos_da_porcao(tokens: list[tuple[str, float | None, str]], i: int) -> list[int]:
+    """Posições onde uma palavra de porção ainda rege o número que está em `i`: coladas nele, ou
+    a duas posições quando no meio há uma preposição de quantidade ("serve DE 4", "porção PARA
+    quatro"). Vizinhança livre aprovaria "serve gelado, bate três ovos"."""
+    vizinhos = [i - 1, i + 1]
+    if i >= 1 and tokens[i - 1][2] in _PONTES_DA_PORCAO:
+        vizinhos.append(i - 2)
+    if i + 1 < len(tokens) and tokens[i + 1][2] in _PONTES_DA_PORCAO:
+        vizinhos.append(i + 2)
+    return [j for j in vizinhos if 0 <= j < len(tokens)]
+
+
 def servings_declarado(servings: int | None, fonte: str | None) -> bool:
     """Checagem E: a fonte declarou essa porção.
 
@@ -296,15 +321,33 @@ def servings_declarado(servings: int | None, fonte: str | None) -> bool:
     Exigir só "algum numeral da fonte bate com o servings" não serve — a fonte da citação tem
     "um", "dois" e "meia", e o `servings=1` inventado passaria em 16 de 16. O número tem de
     estar perto de uma palavra que declare porção ("serve 4 pessoas", "rende 12", "2 porções").
+
+    E **estar perto de "serve" não é ser contado por "serve"**, que era aprovação falsa — a
+    direção do anti-objetivo nº 1. "Serve com um pouco de arroz", "Tempera e serve com dois ovos"
+    e "Serve gelado. Bate três ovos" têm um numeral a dois ou três tokens do verbo e nenhum deles
+    declara porção. Por isso o número tem de estar colado na palavra de porção, com no máximo uma
+    preposição de quantidade no meio — regência, não proximidade.
+
+    O artigo continua contando (ao contrário da checagem D): com a regra de regência, "um" colado
+    numa palavra de porção praticamente só aparece quando declara mesmo ("serve uma pessoa",
+    "rende uma porção"), e suprimi-lo custava essas duas sem fechar nenhum caso a mais.
+
+    Custo conhecido e aceito, nos dois casos erro para o lado do null, que a spec aceita: "rende
+    uma dúzia de cookies" com `servings=12` (12 não é token da fonte, é leitura composta), e
+    "serve bem, dá para quatro", onde quem rege o número é "dá" — que não entra no léxico porque
+    aceitaria "dá dois minutos no micro-ondas".
     """
     if servings is None:
         return True
     if not fonte:
         return False
     tokens = _classificar(fonte, artigo_conta=True)
-    porcoes = [i for i, t in enumerate(tokens) if t[2] in _PALAVRAS_DE_PORCAO]
-    numeros = [i for i, t in enumerate(tokens) if t[0] == "n" and mesmo_numero(t[1], servings)]
-    return any(abs(i - j) <= JANELA_DA_PORCAO for i in numeros for j in porcoes)
+    porcoes = {i for i, t in enumerate(tokens) if t[2] in _PALAVRAS_DE_PORCAO}
+    return any(
+        porcoes & set(_vizinhos_da_porcao(tokens, i))
+        for i, t in enumerate(tokens)
+        if t[0] == "n" and mesmo_numero(t[1], servings)
+    )
 
 
 def aplicar(receita, *, fonte: str | None) -> None:
