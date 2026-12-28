@@ -11,10 +11,29 @@ import { join } from "node:path";
  * procurar. Esta função não impede o apagamento — ninguém lembra de rodar uma proteção que
  * precisa ser lembrada. Ela torna o apagamento reversível.
  *
- * Só as tabelas que `reset()` esvazia por completo entram. `ingredients` e `tags` ficam de fora
- * porque o reset as ressincroniza com o seed em vez de zerá-las.
+ * Toda tabela que a limpeza esvazia OU PODA entra aqui, e `tests/salvaguarda.test.ts` trava essa
+ * regra medindo o que `reset()` faz, não o que alguém lembrou de listar. A primeira versão desta
+ * lista dizia que `ingredients` e `tags` ficavam de fora "porque o reset as ressincroniza com o
+ * seed", e isso estava errado de um jeito perigoso: o reset apaga TODO ingrediente fora dos nove
+ * básicos — os 46 que as receitas dela criaram, inclusive — e `recipes` cascateia para
+ * `recipe_ingredients`. A cópia levava a receita e deixava os ingredientes, então restaurar
+ * devolveria a receita VAZIA, parecendo inteira. Achado em 28/12/2026 antes de morder.
+ *
+ * A ordem é a das chaves estrangeiras, para que uma restauração possa seguir a lista de cima a
+ * baixo: quem é apontado vem antes de quem aponta.
  */
-export const TABELAS = ["import_queue", "recipes", "pantry", "no_list", "ingredient_aliases"] as const;
+export const TABELAS = [
+  "ingredients",
+  "tags",
+  "assumed_basics",
+  "import_queue",
+  "ingredient_aliases",
+  "no_list",
+  "pantry",
+  "recipes",
+  "recipe_ingredients",
+  "recipe_tags",
+] as const;
 
 /** Grava a cópia em `dir` e devolve o caminho; devolve `null` quando não havia nada a perder. */
 export async function salvarAntesDeLimpar(db: SupabaseClient, dir: string): Promise<string | null> {

@@ -1,39 +1,22 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServiceClient } from "@/lib/supabase/db";
 import { seedCenario, withDb } from "./helpers/db";
+import { EMAIL_PERMITIDO, apagarUsuario, novoAnon, sessaoDe } from "./helpers/sessao";
 
+const EMAIL_DE_FORA = "rls-de-fora@exemplo.test";
 const url = process.env.SUPABASE_URL!;
 const anonKey = process.env.SUPABASE_ANON_KEY!;
-
-const EMAIL_PERMITIDO = "rls-permitido@exemplo.test";
-const EMAIL_DE_FORA = "rls-de-fora@exemplo.test";
-const SENHA = "senha-de-teste-123";
 
 // Toda tabela do schema public. Se uma tabela nova aparecer sem entrar aqui, o
 // teste "nenhuma tabela fica sem RLS" a pega.
 const TABELAS = [
   "recipes", "ingredients", "ingredient_aliases", "recipe_ingredients", "pantry",
   "assumed_basics", "no_list", "tags", "recipe_tags", "import_queue", "app_allowlist",
+  "nome_restrito",
 ];
 
-const novoAnon = () => createClient(url, anonKey, { auth: { persistSession: false } });
 const service = createServiceClient();
-
-async function sessaoDe(email: string): Promise<SupabaseClient> {
-  const criado = await service.auth.admin.createUser({ email, password: SENHA, email_confirm: true });
-  // Se o usuário sobrou de uma execução interrompida, só entra.
-  if (criado.error && !/already|registered/i.test(criado.error.message)) throw criado.error;
-  const cliente = novoAnon();
-  const { error } = await cliente.auth.signInWithPassword({ email, password: SENHA });
-  if (error) throw error;
-  return cliente;
-}
-
-async function apagarUsuario(email: string) {
-  const { data } = await service.auth.admin.listUsers({ perPage: 200 });
-  for (const u of data?.users ?? []) if (u.email === email) await service.auth.admin.deleteUser(u.id);
-}
 
 beforeAll(async () => {
   const { error } = await service.from("app_allowlist").upsert({ email: EMAIL_PERMITIDO });
@@ -149,7 +132,11 @@ describe("login por link mágico", () => {
       auth: {
         flowType: "pkce",
         persistSession: true,
-        storage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v), removeItem: (k) => void mem.delete(k) },
+        storage: {
+          getItem: (k: string) => mem.get(k) ?? null,
+          setItem: (k: string, v: string) => void mem.set(k, v),
+          removeItem: (k: string) => void mem.delete(k),
+        },
       },
     });
     const { error } = await cliente.auth.signInWithOtp({
