@@ -35,17 +35,35 @@ export const TABELAS = [
   "recipe_tags",
 ] as const;
 
+/**
+ * Quais dessas tabelas são DADO DELA. `ingredients`, `tags` e `assumed_basics` ficam de fora: o
+ * reset as ressincroniza com a semente em vez de zerá-las, então elas nunca ficam vazias e um
+ * total somado sobre elas diria "tinha dado a perder" em todo banco recém-limpo — enchendo a pasta
+ * de cópias de banco vazio. Elas continuam SENDO SALVAS (a lista acima), porque
+ * `recipe_ingredients` e `pantry` apontam para `ingredients` e uma restauração sem ela quebraria;
+ * só não contam para decidir se vale gravar.
+ */
+const TABELAS_DE_USO = [
+  "import_queue",
+  "ingredient_aliases",
+  "no_list",
+  "pantry",
+  "recipes",
+  "recipe_ingredients",
+  "recipe_tags",
+] as const;
+
 /** Grava a cópia em `dir` e devolve o caminho; devolve `null` quando não havia nada a perder. */
 export async function salvarAntesDeLimpar(db: SupabaseClient, dir: string): Promise<string | null> {
   const tabelas: Record<string, unknown[]> = {};
-  let total = 0;
+  let aPerder = 0;
   for (const t of TABELAS) {
     const { data, error } = await db.from(t).select("*");
     if (error) throw new Error(`salvaguarda, lendo ${t}: ${error.message}`);
     tabelas[t] = data ?? [];
-    total += tabelas[t].length;
+    if ((TABELAS_DE_USO as readonly string[]).includes(t)) aPerder += tabelas[t].length;
   }
-  if (total === 0) return null;
+  if (aPerder === 0) return null;
 
   await mkdir(dir, { recursive: true });
   const caminho = join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}.json`);

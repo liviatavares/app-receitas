@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { withDb } from "./helpers/db";
 import { EMAIL_PERMITIDO, comAllowlist, sessaoDe } from "./helpers/sessao";
+import { criarNovoNoList } from "@/app/ajustes/actions";
 
 /**
  * A dona é vegetariana e guarda receita com carne de propósito, para adaptar depois. Antes desta
@@ -54,7 +55,7 @@ describe("carne entra sozinha na no-list", () => {
    * para sempre. Se um dia ele virar `insert or update`, ou se alguém puser a regra numa passada
    * periódica, este teste cai — e cair é o certo, porque a escolha dela foi que tirar é tirar.
    */
-  it("tirar da no-list é definitivo: outro ingrediente novo não a traz de volta", async () =>
+  it("tirar da no-list é definitivo: nem um update na linha dela a traz de volta", async () =>
     withDb(async () =>
       comAllowlist(EMAIL_PERMITIDO, async () => {
         const db = await sessaoDe(EMAIL_PERMITIDO);
@@ -70,9 +71,35 @@ describe("carne entra sozinha na no-list", () => {
         if (error) throw error;
         expect(await naNoList(db, "bacon")).toBe(0);
 
+        // Mexer NA PRÓPRIA LINHA do bacon é o que pega um trigger virado `insert or update`:
+        // inserir outro ingrediente não dispara nada sobre o bacon, então sem este update o teste
+        // passaria mesmo com a regra errada.
+        const { error: eUp } = await db
+          .from("ingredients").update({ canonical_name: "bacon" }).eq("id", ing!.id);
+        if (eUp) throw eUp;
+        expect(await naNoList(db, "bacon")).toBe(0);
+
         await criar("linguiça");
         expect(await naNoList(db, "linguiça")).toBe(1);
         expect(await naNoList(db, "bacon")).toBe(0);
       }),
     ));
+
+  /**
+   * O caminho que a revisão achou e que nenhum teste prendia: ela DIGITA "bacon" na tela da
+   * no-list. O ingrediente nasce, o trigger já põe a linha em `no_list`, e aí a tela grava de
+   * novo. Não estoura porque `actions.ts:19` usa `.upsert` — mas isso era verdade por sorte de um
+   * `upsert` escrito antes desta camada existir. Trocar `.upsert` por `.insert` faria a tela dar
+   * erro na cara dela ao digitar justo os nomes que esta camada existe para tratar.
+   */
+  it("digitar um nome de carne na tela da no-list não estoura, mesmo com o trigger na frente", async () =>
+    withDb(async (db) => {
+      const r = await criarNovoNoList("bacon");
+      expect(r.ok).toBe(true);
+
+      const { data: ing } = await db.from("ingredients").select("id").eq("canonical_name", "bacon").single();
+      const { count } = await db
+        .from("no_list").select("*", { count: "exact", head: true }).eq("ingredient_id", ing!.id);
+      expect(count).toBe(1);
+    }));
 });
