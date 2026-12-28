@@ -193,7 +193,9 @@ def principal(argv=None, *, dormir=time.sleep) -> int:
                     print(f"worker: {erro}", file=sys.stderr)
                     return 2
                 recusas += 1
-                espera = min(cfg.intervalo_s * 2 ** recusas, TETO_DO_RECUO_S)
+                # O expoente para no teto junto com a espera: a contagem continua subindo
+                # porque o log diz "a 37ª seguida", mas `2 ** 37` não precisa ser calculado.
+                espera = min(cfg.intervalo_s * 2 ** min(recusas, 20), TETO_DO_RECUO_S)
                 log.error("passada recusada (%d seguida(s)): %s Tento de novo em %d s; o "
                           "serviço continua de pé.", recusas, erro, espera)
                 dormir(espera)

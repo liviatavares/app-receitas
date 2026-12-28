@@ -5,6 +5,8 @@ uma segunda linha em vez de achar a curada, o teste cairia (mutar o
 padrão da fixture para outra url derruba 26 testes). Os testes do grupo "contrato" ainda conferem às claras que `gravar`
 devolveu o id da receita curada e que a contagem de `recipes` não mudou.
 """
+import logging
+
 import pytest
 
 from conftest import (
@@ -531,7 +533,6 @@ def test_gravar_nao_passa_por_cima_de_pending(cli, receita_curada, caplog):
     (`reivindicar_transcricao_colada` exige `pending`), e a tela não mostra `raw_transcript`
     para ela perceber. Agora a escrita de status vira no-op e a passada seguinte reprocessa.
     """
-    import logging
     rid = receita_curada(status="processing", raw_transcript="texto velho",
                          transcript_pasted_at=AGORA)
     # ela cola de novo no meio da extração: é exatamente o UPDATE de `colarTranscricao`
