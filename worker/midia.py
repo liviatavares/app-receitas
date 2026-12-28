@@ -7,8 +7,23 @@ from pathlib import Path
 
 from worker.config import Config
 
-# Trechos de stderr que não melhoram tentando de novo. O que não casar é transitório:
-# errar para transitório custa uma tentativa, errar para permanente custa a receita.
+# Trechos de stderr que não melhoram tentando de novo. O que não casar é transitório.
+#
+# A RÉGUA, e é ela que decide os casos difíceis: **permanente = não melhora dentro de
+# `max_tentativas × intervalo_s`** (3 × 30 s = 90 s de reconquista automática) **ou é
+# insatisfazível por contrato**. Com ela tudo se encaixa: o 429 ("Too Many Requests") é
+# transitório porque 90 s às vezes bastam; bloqueio de IP é permanente porque não bastam;
+# "--cookies" é insatisfazível por contrato, porque este worker nunca usa cookies.
+#
+# A leitura "classifique pelo que a mensagem AFIRMA, não pelo que pode tê-la causado" ajuda a
+# ler um stderr desconhecido, mas NÃO é a régua, e já foi tentada como tal: aplicada à risca,
+# condenaria "video not available" e "this video is unavailable", que afirmam um estado e que o
+# TikTok devolve também para indisponibilidade temporária, e absolveria o 429, que afirma uma
+# condição global do cliente tão explicitamente quanto o bloqueio de IP.
+#
+# O que cada erro de classificação custa: para transitório, 90 s e três downloads; para
+# permanente, a reconquista automática — a linha termina em `failed` igual, mas sem as três
+# tentativas de graça. Nos dois casos a receita é criada e o botão "Tentar de novo" fica lá.
 _PERMANENTES = (
     "video not available",
     "this video is unavailable",
@@ -20,16 +35,25 @@ _PERMANENTES = (
     "login required",
     "requires login",
     "--cookies",
-    # Bloqueio de IP (visto ao vivo em 22/12, na Task 2, e de novo em 27/12 — texto exato no
-    # teste). Era transitório até 27/12 e virou permanente por um motivo que não é sobre o
-    # link: **bloqueio de IP é condição global, não propriedade do post**. Se o IP está
-    # bloqueado, todo link falha igual, então repetir o download três vezes não compra chance
-    # nenhuma — só gasta tempo e CPU para terminar em `failed` do mesmo jeito, horas depois.
-    # A receita continua sendo criada e o `retentar` da tela continua disponível, então
-    # nada se perde: o que muda é ela descobrir em minutos em vez de numa noite.
-    # O recorte é "ip address is blocked" e não "is blocked": o genérico pegaria também o
-    # bloqueio por país/direitos autorais, que é outra condição, com outra resposta certa e
-    # nenhuma medição por trás.
+    # Bloqueio de IP. Permanente pela régua da duração: IP bloqueado não deixa de ser em 90 s.
+    # É condição global, não propriedade do post — se o IP está bloqueado, todo link falha
+    # igual, e repetir o download três vezes não compra chance nenhuma.
+    #
+    # Era transitório até 27/12 (decisão da Task 2, com teste); a troca é ruling de 28/12. O
+    # que ela custa, dito com honestidade: a classificação transitória dava 90 s de reconquista
+    # automática, sem clique nenhum, e a permanente dá zero. Para bloqueio de IP de verdade
+    # isso é irrelevante, porque 90 s não desbloqueiam nada; o que se ganha é ela descobrir em
+    # minutos em vez de numa noite, com a receita criada e o botão na tela.
+    #
+    # Apoio empírico, com a ressalva que ele merece: a Task 2 viu esta mensagem ao vivo em
+    # 22/12 em todos os links que tentou, e eu a vi de novo em 27/12. Mas aqueles links eram
+    # TODOS slideshows, então a medição é igualmente compatível com "o TikTok recusa post de
+    # fotos com esta mensagem". Isso não derruba a classificação — ela sobrevive às duas
+    # hipóteses, porque slideshow do TikTok já é permanente por outro motivo —, só derruba
+    # "links diferentes, mesma recusa" como prova de que a condição é global.
+    #
+    # Recorte "ip address is blocked", não "is blocked": o genérico pegaria também bloqueio de
+    # conteúdo pelo autor, que não é condição global.
     "ip address is blocked",
 )
 

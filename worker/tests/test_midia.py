@@ -153,27 +153,32 @@ def test_cada_fragmento_permanente_e_reconhecido(stderr):
 
 
 def test_resposta_vazia_do_instagram_e_transitoria():
-    # A linha que separa esta do bloqueio de IP: classificamos pelo que a mensagem AFIRMA, não
-    # pelo que pode tê-la causado. Esta pode vir de limite de taxa, de bloqueio ou de login, e
-    # não diz qual — então é transitória, para não queimar a receita por adivinhação.
+    # Pela régua da duração: esta mensagem não diz qual é a condição (limite de taxa, bloqueio
+    # ou login), e entre as candidatas há pelo menos uma que 90 s resolvem. Na dúvida sobre a
+    # duração, transitório — são 90 s contra a receita.
     assert midia.e_permanente("ERROR: [Instagram] x: Instagram sent an empty media response.") is False
 
 
 def test_limite_de_taxa_continua_transitorio():
-    """O 429 é o caso em que tentar de novo RESOLVE: é por isso que o recorte do bloqueio de
-    IP não pode ser largo o bastante para engolir limite de taxa."""
+    """O 429 é o caso em que esperar 90 s às vezes RESOLVE — é a régua da duração no seu caso
+    mais claro, e é por isso que o recorte do bloqueio de IP não pode engolir limite de taxa.
+    Repare que ele afirma uma condição global do cliente tão explicitamente quanto o bloqueio
+    de IP: é o caso que prova que "o que a mensagem afirma" não é a régua."""
     assert midia.e_permanente("ERROR: HTTP Error 429: Too Many Requests") is False
 
 
 def test_recorte_do_bloqueio_nao_e_largo_demais():
-    """O recorte é "ip address is blocked", não "is blocked". O genérico pegaria também
-    bloqueio de conteúdo ou de país, que é OUTRA condição — não é global, a resposta certa
-    pode ser outra, e não há medição por trás dela.
+    """O recorte é "ip address is blocked", não "is blocked".
 
-    O fraseado abaixo é ILUSTRATIVO, não stderr capturado: o que este teste trava é a largura
-    do recorte (com `"is blocked"` no lugar dele, cai), não o texto exato do yt-dlp.
+    O fraseado abaixo é ILUSTRATIVO, não stderr capturado: o que este teste trava é a LARGURA
+    do recorte (com `"is blocked"` no lugar dele, cai), não o texto do yt-dlp nem a
+    classificação de bloqueio nenhum.
+
+    Escolhi bloqueio pelo autor, e não geo-bloqueio, porque geo-bloqueio num IP residencial
+    fixo é tão global e tão imutável em 90 s quanto bloqueio de IP — pela régua da duração ele
+    seria permanente, e o teste não pode afirmar o contrário de passagem.
     """
-    assert midia.e_permanente("ERROR: [Foo] 1: This video is blocked in your country") is False
+    assert midia.e_permanente("ERROR: [Foo] 1: This post is blocked by the uploader") is False
 
 
 def test_live_e_recusada_antes_de_baixar(tmp_path, cfg):
