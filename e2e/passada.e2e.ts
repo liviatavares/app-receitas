@@ -275,6 +275,40 @@ test("importar: colar links, repetidos, ignorados e retentar", async ({ page }) 
   await expect(page.getByRole("heading", { name: /Falharam/ })).toHaveCount(0);
 });
 
+test("importar: o painel do worker diz o estado e oferece a ação certa", async ({ page }) => {
+  vigiar(page);
+  await page.goto("/importar");
+
+  const painel = page.locator("section", { has: page.getByRole("heading", { name: "O worker" }) });
+  await expect(painel).toBeVisible();
+
+  // Os quatro estados são excludentes, e exatamente um aparece. Qual deles depende do systemd
+  // desta máquina, então o teste não fixa um: fixa a coerência entre o texto e o botão.
+  const textos = [
+    { diz: /Está rodando\./, botao: "Desligar" },
+    { diz: /Está parado\./, botao: "Ligar" },
+    { diz: /ainda não foi instalado/, botao: null },
+    { diz: /Não dá para saber nem controlar daqui/, botao: null },
+  ];
+  const presentes = [];
+  for (const t of textos) if (await painel.getByText(t.diz).count()) presentes.push(t);
+  expect(presentes).toHaveLength(1);
+  if (presentes[0].botao) {
+    await expect(painel.getByRole("button", { name: presentes[0].botao })).toBeVisible();
+  } else {
+    await expect(painel.getByRole("button")).toHaveCount(0);
+  }
+
+  // As contagens aparecem separadas, nunca como fração: a tabela guarda tudo que já passou pela
+  // fila, então "6 de 94" seria verdade sobre a tabela e mentira sobre o lote de hoje.
+  await expect(painel.getByText(/Já concluídos: \d+\. Esperando: \d+\./)).toBeVisible();
+  await expect(painel.getByText(/\d+\s*\/\s*\d+/)).toHaveCount(0);
+
+  // Nem clicar em Ligar nem clicar em Desligar entra aqui: ligar de verdade começa a importar os
+  // links reais que estiverem na fila desta máquina. O caminho de escrita é exercitado contra o
+  // systemd real pelos testes do módulo.
+});
+
 test("nav liga as quatro telas", async ({ page }) => {
   vigiar(page);
   await page.goto("/");

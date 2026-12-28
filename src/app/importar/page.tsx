@@ -2,10 +2,12 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/supabase/db";
 import { enfileirar, retentar, retentarTodas } from "./actions";
+import { estadoDoWorker, ligarWorker, desligarWorker } from "@/lib/servico-worker";
+import { resumoDaFila } from "@/lib/fila";
 
 export const dynamic = "force-dynamic";
 
-type Params = { enf?: string; rep?: string; ign?: string | string[] };
+type Params = { enf?: string; rep?: string; ign?: string | string[]; svc?: string };
 
 // As actions de domínio não conhecem o Next (os testes as importam); redirect e
 // revalidação ficam aqui. O resultado do lote volta pela URL.
@@ -28,6 +30,22 @@ async function tentarTodasDeNovo() {
   "use server";
   await retentarTodas();
   revalidatePath("/importar");
+}
+
+// Ligar e desligar passam pelo systemd, não por um processo filho desta página: um `next dev`
+// que reinicia no meio de um lote de uma hora não pode levar o worker junto.
+async function ligar() {
+  "use server";
+  const r = await ligarWorker();
+  revalidatePath("/importar");
+  if (!r.ok) redirect(`/importar?svc=${encodeURIComponent(r.motivo)}`);
+}
+
+async function desligar() {
+  "use server";
+  const r = await desligarWorker();
+  revalidatePath("/importar");
+  if (!r.ok) redirect(`/importar?svc=${encodeURIComponent(r.motivo)}`);
 }
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
@@ -62,12 +80,17 @@ export default async function Importar({ searchParams }: { searchParams: Promise
   const { data, error } = await getDb()
     .from("import_queue")
     .select("id, url, status, error")
-    .in("status", ["pending", "processing", "failed"])
+    .in("status", ["pending", "processing", "failed", "done"])
     .order("created_at");
   if (error) throw new Error(`fila: ${error.message}`);
   const fila = (data ?? []) as Linha[];
   const de = (s: string) => fila.filter((l) => l.status === s);
   const pendentes = de("pending");
+  // `done` entra na consulta só para o resumo contar. A lista continua sendo das linhas vivas —
+  // "a fila está vazia" tem de voltar a aparecer quando a última pendente for embora.
+  const ativas = fila.filter((l) => l.status !== "done");
+  const resumo = resumoDaFila(fila);
+  const servico = await estadoDoWorker();
 
   const ignorados = [p.ign ?? []].flat();
   const teveLote = p.enf !== undefined && p.rep !== undefined;
@@ -99,7 +122,7 @@ export default async function Importar({ searchParams }: { searchParams: Promise
         </ul>
       )}
 
-      {pendentes.length > 0 && (
+      {pendentes.length > 0 && servico.estado !== "rodando" && (
         <p role="alert">
           O worker precisa rodar no seu computador para essas entrarem. Enquanto ele não rodar, as
           receitas abaixo não aparecem no catálogo. Consultar despensa e ranking funciona com o
@@ -107,8 +130,48 @@ export default async function Importar({ searchParams }: { searchParams: Promise
         </p>
       )}
 
+      <section>
+        <h2>O worker</h2>
+        {p.svc && <p role="alert">Não deu para mudar o serviço: {p.svc}</p>}
+        {servico.estado === "rodando" && (
+          <>
+            <p>Está rodando.</p>
+            <form action={desligar}>
+              <button type="submit">Desligar</button>
+            </form>
+            {resumo.concluidos === 0 && resumo.processando > 0 && (
+              <p>
+                Ele carrega o modelo antes da primeira receita — foram 105 s na última medição.
+                Alguns minutos sem nada concluído, logo depois de ligar, é o normal, não travamento.
+              </p>
+            )}
+          </>
+        )}
+        {servico.estado === "parado" && (
+          <>
+            <p>Está parado.</p>
+            <form action={ligar}>
+              <button type="submit">Ligar</button>
+            </form>
+          </>
+        )}
+        {servico.estado === "nao-instalado" && (
+          <p>
+            O serviço ainda não foi instalado. No terminal, na pasta do projeto:{" "}
+            <code>bash scripts/instalar-servico-worker.sh</code>
+          </p>
+        )}
+        {servico.estado === "indisponivel" && (
+          <p>Não dá para saber nem controlar daqui: {servico.motivo}</p>
+        )}
+        <p>
+          Já concluídos: {resumo.concluidos}. Esperando: {resumo.pendentes}. Processando agora:{" "}
+          {resumo.processando}. Falharam: {resumo.falhados}.
+        </p>
+      </section>
+
       <h2>Fila</h2>
-      {fila.length === 0 && <p>A fila está vazia.</p>}
+      {ativas.length === 0 && <p>A fila está vazia.</p>}
       <Grupo titulo="Pendentes" linhas={pendentes} />
       <Grupo titulo="Processando" linhas={de("processing")} />
       {de("failed").length > 1 && (
