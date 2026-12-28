@@ -567,3 +567,24 @@ def test_a_receita_que_nasce_agora_tem_o_status_escrito(cli):
                                                        instructions="Assa."),
                     transcricao="bate os ovos")
     assert linha_recipes(cli, URL)["status"] == "complete"
+
+
+def test_carne_gravada_pelo_worker_entra_na_no_list_e_vegetariano_nao(cli):
+    """A SEGUNDA porta. O ingrediente nasce em dois lugares — aqui, em Python, e em
+    `src/lib/ingredients.ts`, em TypeScript. A regra mora num trigger do banco justamente para não
+    ser escrita duas vezes; este teste é o que pega alguém trocando o trigger por código de
+    aplicação numa das portas, porque aí a outra porta para de pôr carne na no-list em silêncio.
+
+    `carne de caju` entra junto de propósito: a semelhança dela com 'carne' é 0.50, acima do
+    limiar do projeto, então ela é a prova de que o casamento é exato e não por aproximação.
+    """
+    gravacao.gravar(cli, url=URL, extraida=receita_com([("linguiça", 200.0), ("carne de caju", 300.0)]),
+                    transcricao="t")
+
+    def na_no_list(nome):
+        ing = cli.table("ingredients").select("id").eq("canonical_name", nome).execute().data
+        assert ing, f"{nome} nem foi criado"
+        return len(cli.table("no_list").select("ingredient_id").eq("ingredient_id", ing[0]["id"]).execute().data)
+
+    assert na_no_list("linguiça") == 1
+    assert na_no_list("carne de caju") == 0
