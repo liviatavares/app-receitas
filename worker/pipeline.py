@@ -268,7 +268,17 @@ def processar_transcricao_colada(cli: Client, receita: dict, cfg: Config, *,
         # Gravação inclusa, pelo mesmo motivo de `processar_link`: sem isto a receita ficaria
         # `processing` para sempre — `processing` não é reivindicável, então ela nunca mais
         # seria processada nem apareceria como falha para a dona colar de novo.
-        log.warning("%s: a transcrição colada não virou receita — %s", url, _mensagem(erro))
+        #
+        # A linha abaixo diz mais do que o erro de propósito: `registrar_falha` só marca
+        # `failed` quando não há ingrediente a perder de vista (ruling 17); numa receita que já
+        # tem ingrediente o status volta a refleti-los, e aí **esta linha é o único lugar onde o
+        # fracasso aparece** — a tela de importar não mostra receita, e a da receita não mostra
+        # erro. Guardar o motivo na tela precisaria de coluna nova em `recipes`, que é decisão
+        # de produto e não conserto; fica registrado como dívida.
+        log.warning("%s: a transcrição colada não virou receita — %s. Se esta receita já tiver "
+                    "ingrediente, o status volta a refleti-los em vez de virar `failed`, e aí "
+                    "esta linha do log é o único lugar em que esta falha aparece: a tela não "
+                    "mostra nada.", url, _mensagem(erro))
         gravacao.registrar_falha(cli, url=url, legenda=legenda)
         return "failed"
 

@@ -618,6 +618,27 @@ def test_colar_de_novo_durante_a_extracao_nao_perde_o_texto(cli, receita_curada,
     assert recipe(cli, rid)["status"] == "complete"
 
 
+def test_a_falha_da_colada_numa_receita_com_ingrediente_so_aparece_no_log(cli, receita_curada,
+                                                                         cfg, etapas_falsas,
+                                                                         caplog):
+    """O irmão do segundo escritor, e é outro bicho: aqui ninguém sobrescreve intenção de
+    ninguém. `registrar_falha` marca `failed` só quando não há ingrediente a perder de vista
+    (ruling 17), então numa receita que já tem ingrediente o status volta a refleti-los e a tela
+    não diz nada — a de importar não mostra receita, a da receita não mostra erro. Guardar o
+    motivo em tela precisa de coluna nova em `recipes`, que é decisão de produto. O que dá para
+    garantir hoje é que o journal conte a história inteira, e é isto que este teste trava."""
+    from conftest import AGORA, recipe
+    rid = receita_curada(status="pending", ingredientes=[("frango", {"quantity": 1})],
+                         instructions="Assa.", raw_transcript="bate os ovos",
+                         transcript_pasted_at=AGORA)
+    etapas_falsas.extracao = RuntimeError("extração falhou")
+    with caplog.at_level(logging.WARNING, logger="worker"):
+        assert pipeline.drenar_uma_vez(cli, cfg) == (0, 1)   # a passada conta como falhada
+    assert recipe(cli, rid)["status"] == "complete"          # e a tela não vai dizer nada
+    assert "a transcrição colada não virou receita" in caplog.text
+    assert "a tela não mostra nada" in caplog.text
+
+
 def test_ctrl_c_na_transcricao_colada_devolve_a_receita(cli, receita_curada, cfg,
                                                         etapas_falsas):
     """O `Ctrl-C` tem de devolver a linha nas DUAS filas. Sem isto a receita fica "sendo
