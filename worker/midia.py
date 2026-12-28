@@ -110,7 +110,17 @@ def _tem_video(info: dict) -> bool:
 
 
 def baixar(url: str, destino: Path, cfg: Config, *, executar=subprocess.run) -> Video | Slideshow:
-    base = [sys.executable, "-m", "yt_dlp", "--no-warnings"]  # o yt-dlp do mesmo venv, sem depender do PATH
+    # `--ignore-config`: o yt-dlp lê `/etc/yt-dlp.conf`, `/etc/yt-dlp/config`,
+    # `~/.config/yt-dlp/config`, `~/.config/yt-dlp.conf` e um `yt-dlp.conf` no diretório
+    # corrente POR CONTA PRÓPRIA, sem ninguém passar flag. Um `--cookies-from-browser` em
+    # qualquer um deles — o que todo tutorial de yt-dlp manda escrever — faria este worker
+    # autenticar com a sessão dela, em silêncio, e nenhum teste veria: o `executar` falso só
+    # inspeciona os argumentos que NÓS montamos. A promessa "sem cookies, nunca" não é detalhe
+    # de implementação, é o que protege a conta dela de restrição; esta palavra é o que a
+    # transforma de invariante que vale hoje em invariante garantida pelo código.
+    # O serviço systemd fixa `WorkingDirectory=%h/app-receitas`, então o `yt-dlp.conf` do
+    # diretório corrente é um arquivo na raiz do repositório: nem precisa de root para existir.
+    base = [sys.executable, "-m", "yt_dlp", "--no-warnings", "--ignore-config"]  # o yt-dlp do mesmo venv, sem depender do PATH
     modelo = str(destino / "%(autonumber)s.%(ext)s")
 
     # Passada 1: só metadados. Duração, legenda e formato decidem tudo antes de baixar.

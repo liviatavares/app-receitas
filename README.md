@@ -253,7 +253,8 @@ desligado; importar, não.
 ## O worker
 
 O worker é a metade Python, e é quem esvazia a fila que `/importar` enche.
-Para cada link ele baixa o que é público (`yt-dlp`, **sem cookies, nunca**),
+Para cada link ele baixa o que é público (`yt-dlp`, **sem cookies, nunca** —
+nem os de um `yt-dlp.conf` seu: o worker chama com `--ignore-config`),
 transcreve o áudio na própria máquina (Whisper `small`, CPU, int8), manda
 transcrição e legenda para um modelo de linguagem que também roda na própria
 máquina, e grava a receita — ingrediente por ingrediente — no mesmo Postgres

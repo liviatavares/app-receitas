@@ -65,6 +65,11 @@ def test_audio_sai_em_16khz_mono_e_sem_cookies(tmp_path, cfg):
     assert "--audio-format wav" in baixa
     assert "-ar 16000 -ac 1" in baixa
     assert not any("cookie" in " ".join(c).lower() for c in chamadas)
+    # Não basta não passar cookie: o yt-dlp lê arquivo de configuração por conta própria
+    # (`~/.config/yt-dlp/config`, `/etc/yt-dlp.conf`, um `yt-dlp.conf` no diretório corrente),
+    # e um `--cookies-from-browser` em qualquer um deles autenticaria em silêncio. A asserção
+    # é por CHAMADA, nas duas passadas: metadados autenticado já é sessão dela usada.
+    assert all("--ignore-config" in c for c in chamadas)
 
 
 def test_slideshow_vira_lista_de_imagens(tmp_path, cfg):
@@ -82,6 +87,7 @@ def test_slideshow_pede_so_as_miniaturas_em_jpg(tmp_path, cfg):
     assert "--skip-download" in baixa
     assert "--write-thumbnail" in baixa
     assert "--convert-thumbnails jpg" in baixa
+    assert all("--ignore-config" in c for c in chamadas)   # vale no carrossel também
 
 
 def test_slideshow_respeita_o_maximo_de_imagens(tmp_path, cfg):
