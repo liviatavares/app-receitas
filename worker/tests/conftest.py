@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from worker import config, db
+from worker.tests.salvaguarda import salvar_antes_de_limpar
 
 BASICOS = [
     "sal", "pimenta-do-reino", "orégano", "azeite", "óleo", "vinagre", "açúcar", "alho", "cebola",
@@ -48,8 +49,19 @@ def reset(cli):
     cli.table("tags").upsert(ETIQUETAS, on_conflict="name").execute()
 
 
+@pytest.fixture(scope="session")
+def salvaguarda_do_banco():
+    """Roda UMA vez por rodada, antes do primeiro `reset()`: é o único instante em que o banco
+    ainda tem o que estava lá antes da suíte. Depois disso, o que houver nas tabelas é lixo de
+    teste. Veja `worker/tests/salvaguarda.py` para o porquê."""
+    caminho = salvar_antes_de_limpar(db.cliente(config.carregar()))
+    if caminho:
+        print(f"\n  O banco tinha dados de uso. Cópia antes da limpeza: {caminho}\n")
+    return caminho
+
+
 @pytest.fixture
-def cli():
+def cli(salvaguarda_do_banco):
     c = db.cliente(config.carregar())
     reset(c)
     try:
