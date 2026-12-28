@@ -24,7 +24,12 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=simple
+# Type=exec, não simple, e isso foi medido nesta máquina em 28/12/2026 com `systemd-run --user`
+# e um WorkingDirectory inexistente: com `simple`, `systemctl start` sai **0** e a unidade termina
+# em `failed` — o botão Ligar da tela diria que deu certo. Com `exec`, o start sai **1**, o systemd
+# espera o `exec` dar certo antes de considerar a unidade iniciada, e a tela consegue dizer que
+# falhou e por quê. Precisa de systemd >= 240 (aqui é 255).
+Type=exec
 WorkingDirectory=@REPO@
 ExecStart="@REPO@/worker/.venv/bin/python" -m worker --watch
 

@@ -10,6 +10,10 @@ export type Executar = (argv: string[]) => Promise<{ codigo: number; saida: stri
 export type EstadoDoWorker =
   | { estado: "rodando" }
   | { estado: "parado" }
+  // Quinto estado, e ele existe porque o plano estava errado: "qualquer coisa diferente de
+  // active é parado" dobrava `failed` dentro de "parado", e aí uma unidade que subiu e morreu
+  // aparecia na tela como parada, com um botão Ligar e nenhuma palavra sobre a falha.
+  | { estado: "falhou"; motivo: string }
   | { estado: "nao-instalado" }
   | { estado: "indisponivel"; motivo: string };
 
@@ -43,8 +47,11 @@ export async function estadoDoWorker(executar: Executar = executarDeVerdade): Pr
   const r = await executar([
     "systemctl", "--user", "show", UNIDADE,
     "--property=LoadState", "--property=ActiveState",
+    // Só para EXPLICAR a falha; quem a declara é `ActiveState=failed`. `Result` sozinho não
+    // serve: ele sobrevive a um `stop` e diria "falhou" para sempre, até um `reset-failed`.
+    "--property=Result", "--property=ExecMainStatus",
   ]);
-  if (r.codigo !== 0) return { estado: "indisponivel", motivo: r.erro.trim() };
+  if (r.codigo !== 0) return { estado: "indisponivel", motivo: porQue(r) };
   const p = propriedades(r.saida);
   const carga = p.get("LoadState");
   if (carga === "not-found") return { estado: "nao-instalado" };
@@ -56,12 +63,28 @@ export async function estadoDoWorker(executar: Executar = executarDeVerdade): Pr
       motivo: `a unidade existe mas o systemd não a aceitou (LoadState=${carga ?? "ausente"})`,
     };
   }
-  return p.get("ActiveState") === "active" ? { estado: "rodando" } : { estado: "parado" };
+  const ativo = p.get("ActiveState");
+  if (ativo === "active") return { estado: "rodando" };
+  if (ativo === "failed") {
+    const res = p.get("Result");
+    const saida = p.get("ExecMainStatus");
+    const detalhe = res && res !== "success"
+      ? ` (Result=${res}${saida && saida !== "0" ? `, saída ${saida}` : ""})`
+      : "";
+    return { estado: "falhou", motivo: `tentou subir e morreu${detalhe}` };
+  }
+  return { estado: "parado" };
+}
+
+/** O `systemctl` pode sair diferente de zero sem escrever nada. Motivo vazio é falso em JS, e
+ *  a tela não mostrava alerta nenhum — o retorno silencioso que o desenho proíbe. */
+function porQue(r: { codigo: number; erro: string }): string {
+  return r.erro.trim() || `o systemctl saiu com código ${r.codigo} e não disse por quê`;
 }
 
 async function comandar(acao: "start" | "stop", executar: Executar): Promise<Resultado> {
   const r = await executar(["systemctl", "--user", acao, UNIDADE]);
-  return r.codigo === 0 ? { ok: true } : { ok: false, motivo: r.erro.trim() };
+  return r.codigo === 0 ? { ok: true } : { ok: false, motivo: porQue(r) };
 }
 
 /** Ligar é `start`, e `start` numa unidade já ativa não faz nada: é o systemd que garante

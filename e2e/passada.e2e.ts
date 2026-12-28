@@ -240,7 +240,14 @@ test("importar: colar links, repetidos, ignorados e retentar", async ({ page }) 
   await page.goto("/importar");
 
   await expect(page.getByRole("heading", { name: "Pendentes", exact: false })).toBeVisible();
-  await expect(page.locator('p[role="alert"]')).toContainText(/worker precisa rodar/);
+  // Este teste descreve a tela com o worker parado. Com ele ligado, o alerta abaixo some de
+  // propósito (dizer "precisa rodar" com ele rodando seria mentira), e o teste falharia por um
+  // motivo que não é o que ele nomeia. Então ele garante a própria pré-condição.
+  test.skip(
+    (await page.getByText("Está rodando.").count()) > 0,
+    "o serviço está ligado; este teste descreve a tela com ele parado",
+  );
+  await expect(page.locator('p[role="alert"]').first()).toContainText(/worker precisa rodar/);
 
   const id = Date.now();
   const novo = `https://tiktok.com/@cozinha/video/${id}`; // forma canônica, a que a tela mostra
@@ -287,6 +294,7 @@ test("importar: o painel do worker diz o estado e oferece a ação certa", async
   const textos = [
     { diz: /Está rodando\./, botao: "Desligar" },
     { diz: /Está parado\./, botao: "Ligar" },
+    { diz: /tentou subir e morreu/, botao: "Tentar ligar de novo" },
     { diz: /ainda não foi instalado/, botao: null },
     { diz: /Não dá para saber nem controlar daqui/, botao: null },
   ];
@@ -296,6 +304,7 @@ test("importar: o painel do worker diz o estado e oferece a ação certa", async
   if (presentes[0].botao) {
     await expect(painel.getByRole("button", { name: presentes[0].botao })).toBeVisible();
   } else {
+    // nao-instalado e indisponivel não oferecem ação nenhuma: não há o que clicar que ajude.
     await expect(painel.getByRole("button")).toHaveCount(0);
   }
 
@@ -307,6 +316,44 @@ test("importar: o painel do worker diz o estado e oferece a ação certa", async
   // Nem clicar em Ligar nem clicar em Desligar entra aqui: ligar de verdade começa a importar os
   // links reais que estiverem na fila desta máquina. O caminho de escrita é exercitado contra o
   // systemd real pelos testes do módulo.
+});
+
+test("importar: worker rodado à mão não deixa a tela se contradizer", async ({ page }) => {
+  vigiar(page);
+  // Achado da revisão final (I5): o systemd não sabe de um worker rodado à mão no terminal, então
+  // a tela dizia "Está parado." e "Processando agora: 1" lado a lado. O conserto não podia ser
+  // palpite sobre PID — é dedução do que o banco já diz.
+  const url = "https://instagram.com/p/ProcessandoAgora";
+  const cab = {
+    apikey: SERVICE,
+    Authorization: `Bearer ${SERVICE}`,
+    "Content-Type": "application/json",
+    Prefer: "return=minimal",
+  };
+  const apagar = () =>
+    fetch(`${SUPABASE}/rest/v1/import_queue?url=eq.${encodeURIComponent(url)}`, {
+      method: "DELETE",
+      headers: cab,
+    });
+  await apagar();
+  await fetch(`${SUPABASE}/rest/v1/import_queue`, {
+    method: "POST",
+    headers: cab,
+    body: JSON.stringify({ url, source: "instagram", status: "processing" }),
+  });
+  try {
+    await page.goto("/importar");
+    const painel = page.locator("section", { has: page.getByRole("heading", { name: "O worker" }) });
+    test.skip(
+      (await painel.getByText("Está rodando.").count()) > 0,
+      "o serviço está ligado; este teste descreve o worker avulso, com o serviço parado",
+    );
+    await expect(painel.getByText(/provavelmente há um worker rodado à mão/)).toBeVisible();
+    // E o alerta que manda ligar o worker tem de sumir: ele ESTÁ rodando, só que fora do systemd.
+    await expect(page.getByText(/worker precisa rodar no seu computador/)).toHaveCount(0);
+  } finally {
+    await apagar();
+  }
 });
 
 test("nav liga as quatro telas", async ({ page }) => {

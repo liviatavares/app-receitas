@@ -10,8 +10,12 @@ import {
 // o que estes testes travam é COMO o módulo lê a resposta e QUAL comando ele monta.
 const fake = (codigo: number, saida: string, erro = ""): Executar =>
   async () => ({ codigo, saida, erro });
-const mostra = (load: string, active: string) =>
-  fake(0, `LoadState=${load}\nActiveState=${active}\n`);
+const mostra = (load: string, active: string, extra: Record<string, string> = {}) =>
+  fake(
+    0,
+    [`LoadState=${load}`, `ActiveState=${active}`, ...Object.entries(extra).map(([k, v]) => `${k}=${v}`)]
+      .join("\n") + "\n",
+  );
 
 describe("estadoDoWorker", () => {
   it("unidade que não existe é nao-instalado", async () => {
@@ -26,8 +30,24 @@ describe("estadoDoWorker", () => {
     expect(await estadoDoWorker(mostra("loaded", "inactive"))).toEqual({ estado: "parado" });
   });
 
-  it("unidade carregada e falha é parado", async () => {
-    expect(await estadoDoWorker(mostra("loaded", "failed"))).toEqual({ estado: "parado" });
+  it("unidade que subiu e morreu NÃO é parado", async () => {
+    // O foco nº 2 do plano exige que a tela diga que falhou e por quê. O próprio plano mandou
+    // mapear "qualquer coisa diferente de active" para parado, e as duas ordens não cabem juntas:
+    // uma unidade que morreu com saída 2 (falta o .gguf, RestartPreventExitStatus=2) aparecia como
+    // "Está parado." com um botão Ligar, sem uma palavra sobre a falha.
+    expect(
+      await estadoDoWorker(mostra("loaded", "failed", { Result: "exit-code", ExecMainStatus: "2" })),
+    ).toEqual({
+      estado: "falhou",
+      motivo: "tentou subir e morreu (Result=exit-code, saída 2)",
+    });
+  });
+
+  it("falhou sem Result ainda diz que falhou", async () => {
+    expect(await estadoDoWorker(mostra("loaded", "failed"))).toEqual({
+      estado: "falhou",
+      motivo: "tentou subir e morreu",
+    });
   });
 
   it("unidade instalada mas com erro de sintaxe NÃO é nao-instalado", async () => {
@@ -89,5 +109,31 @@ describe("ligar e desligar", () => {
       ["systemctl", "--user", "start", "receitas-worker"],
       ["systemctl", "--user", "start", "receitas-worker"],
     ]);
+  });
+});
+
+describe("o motivo da falha nunca é vazio", () => {
+  // Achado da revisão final (I3-B): `systemctl` pode sair diferente de zero sem escrever nada no
+  // stderr. `motivo: ""` é falso em JS, então a tela não mostrava alerta nenhum — o retorno
+  // silencioso que o foco nº 2 proíbe, vindo do mecanismo feito para impedi-lo.
+  it("ligar com stderr vazio ainda explica", async () => {
+    expect(await ligarWorker(fake(1, "", ""))).toEqual({
+      ok: false,
+      motivo: "o systemctl saiu com código 1 e não disse por quê",
+    });
+  });
+
+  it("desligar com stderr vazio ainda explica", async () => {
+    expect(await desligarWorker(fake(5, "", "  "))).toEqual({
+      ok: false,
+      motivo: "o systemctl saiu com código 5 e não disse por quê",
+    });
+  });
+
+  it("estado indisponivel com stderr vazio ainda explica", async () => {
+    expect(await estadoDoWorker(fake(127, "", ""))).toEqual({
+      estado: "indisponivel",
+      motivo: "o systemctl saiu com código 127 e não disse por quê",
+    });
   });
 });

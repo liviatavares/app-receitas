@@ -385,7 +385,13 @@ O log ao vivo:
 journalctl --user -u receitas-worker -f
 ```
 
-Rodar à mão continua valendo, e é o jeito mais simples quando há poucos links.
+Rodar à mão continua valendo quando há poucos links — **mas nunca com o serviço ligado ao mesmo
+tempo.** Seriam dois workers, e a varredura de abandonadas de um devolve para a fila a linha que o
+outro está processando (o estrago está descrito em `worker/db.py:128-138`, inclusive o pior caso: o
+Ctrl-C de um virando reprocessamento no outro). A tela não tem como enxergar um worker rodado à
+mão — ela pergunta ao systemd, que não sabe desse processo —, então quem garante o "um de cada vez"
+nesse caminho é você. Quando a tela diz "parado" e mostra linhas em processamento, é exatamente
+isso que está acontecendo, e ela avisa.
 
 **A primeira execução baixa o modelo do Whisper** (`small`, 460 MB medidos, uma
 vez só, para `~/.cache/huggingface`). Antes dela, o `.gguf` da extração já

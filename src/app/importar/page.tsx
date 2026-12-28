@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/supabase/db";
 import { enfileirar, retentar, retentarTodas } from "./actions";
 import { estadoDoWorker, ligarWorker, desligarWorker } from "@/lib/servico-worker";
-import { resumoDaFila } from "@/lib/fila";
+import { contarFila } from "@/lib/fila";
 
 export const dynamic = "force-dynamic";
 
@@ -34,18 +34,23 @@ async function tentarTodasDeNovo() {
 
 // Ligar e desligar passam pelo systemd, não por um processo filho desta página: um `next dev`
 // que reinicia no meio de um lote de uma hora não pode levar o worker junto.
+// O resultado vai na URL, como o do lote. Redireciona NOS DOIS casos de propósito: sem o
+// redirecionamento do sucesso, o `?svc=` da tentativa anterior sobrevive ao re-render e o alerta
+// vermelho fica na tela ao lado de "Está rodando.", até ela sair da página.
+async function mudarServico(acao: () => Promise<{ ok: boolean; motivo?: string }>) {
+  const r = await acao();
+  revalidatePath("/importar");
+  redirect(r.ok ? "/importar" : `/importar?svc=${encodeURIComponent(r.motivo ?? "")}`);
+}
+
 async function ligar() {
   "use server";
-  const r = await ligarWorker();
-  revalidatePath("/importar");
-  if (!r.ok) redirect(`/importar?svc=${encodeURIComponent(r.motivo)}`);
+  await mudarServico(ligarWorker);
 }
 
 async function desligar() {
   "use server";
-  const r = await desligarWorker();
-  revalidatePath("/importar");
-  if (!r.ok) redirect(`/importar?svc=${encodeURIComponent(r.motivo)}`);
+  await mudarServico(desligarWorker);
 }
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
@@ -80,17 +85,18 @@ export default async function Importar({ searchParams }: { searchParams: Promise
   const { data, error } = await getDb()
     .from("import_queue")
     .select("id, url, status, error")
-    .in("status", ["pending", "processing", "failed", "done"])
+    .in("status", ["pending", "processing", "failed"])
     .order("created_at");
   if (error) throw new Error(`fila: ${error.message}`);
   const fila = (data ?? []) as Linha[];
   const de = (s: string) => fila.filter((l) => l.status === s);
   const pendentes = de("pending");
-  // `done` entra na consulta só para o resumo contar. A lista continua sendo das linhas vivas —
-  // "a fila está vazia" tem de voltar a aparecer quando a última pendente for embora.
-  const ativas = fila.filter((l) => l.status !== "done");
-  const resumo = resumoDaFila(fila);
+  const resumo = await contarFila(getDb());
   const servico = await estadoDoWorker();
+  // O systemd não sabe de worker rodado à mão. Quando ele diz "parado" e há linha em
+  // processamento, a tela deduz do banco em vez de se contradizer — e isso é leitura do banco,
+  // não palpite sobre PID.
+  const avulso = servico.estado !== "rodando" && resumo.processando > 0;
 
   const ignorados = [p.ign ?? []].flat();
   const teveLote = p.enf !== undefined && p.rep !== undefined;
@@ -122,7 +128,7 @@ export default async function Importar({ searchParams }: { searchParams: Promise
         </ul>
       )}
 
-      {pendentes.length > 0 && servico.estado !== "rodando" && (
+      {pendentes.length > 0 && servico.estado !== "rodando" && !avulso && (
         <p role="alert">
           O worker precisa rodar no seu computador para essas entrarem. Enquanto ele não rodar, as
           receitas abaixo não aparecem no catálogo. Consultar despensa e ranking funciona com o
@@ -139,7 +145,12 @@ export default async function Importar({ searchParams }: { searchParams: Promise
             <form action={desligar}>
               <button type="submit">Desligar</button>
             </form>
-            {resumo.concluidos === 0 && resumo.processando > 0 && (
+            {(resumo.pendentes > 0 || resumo.processando > 0) && (
+              // A guarda não pode exigir `processando > 0`: o worker carrega o peso ANTES de
+              // reivindicar qualquer linha (worker/__main__.py:169-171), então na janela de ~105 s
+              // em que esta explicação serve, nada está `processing`. Nem `concluidos === 0`, que
+              // mataria o texto para sempre depois da primeira receita — e os 105 s são de cada
+              // partida.
               <p>
                 Ele carrega o modelo antes da primeira receita — foram 105 s na última medição.
                 Alguns minutos sem nada concluído, logo depois de ligar, é o normal, não travamento.
@@ -153,6 +164,25 @@ export default async function Importar({ searchParams }: { searchParams: Promise
             <form action={ligar}>
               <button type="submit">Ligar</button>
             </form>
+            <p>
+              <small>
+                Se você já tiver rodado o worker à mão no terminal, não ligue aqui também: seriam
+                dois, e a varredura de um devolve para a fila a linha que o outro está processando.
+              </small>
+            </p>
+          </>
+        )}
+        {servico.estado === "falhou" && (
+          <>
+            <p role="alert">O serviço {servico.motivo}.</p>
+            <p>
+              O que foi, está no log: <code>journalctl --user -u receitas-worker -e</code>. Se você
+              moveu a pasta do projeto, a unidade guarda o caminho antigo — rode{" "}
+              <code>bash scripts/instalar-servico-worker.sh --forcar</code> e tente de novo.
+            </p>
+            <form action={ligar}>
+              <button type="submit">Tentar ligar de novo</button>
+            </form>
           </>
         )}
         {servico.estado === "nao-instalado" && (
@@ -164,6 +194,13 @@ export default async function Importar({ searchParams }: { searchParams: Promise
         {servico.estado === "indisponivel" && (
           <p>Não dá para saber nem controlar daqui: {servico.motivo}</p>
         )}
+        {avulso && (
+          <p role="alert">
+            O systemd diz que o serviço está parado, mas há {resumo.processando} em processamento:
+            provavelmente há um worker rodado à mão no terminal. Não clique em Ligar enquanto isso —
+            seriam dois.
+          </p>
+        )}
         <p>
           Já concluídos: {resumo.concluidos}. Esperando: {resumo.pendentes}. Processando agora:{" "}
           {resumo.processando}. Falharam: {resumo.falhados}.
@@ -171,7 +208,7 @@ export default async function Importar({ searchParams }: { searchParams: Promise
       </section>
 
       <h2>Fila</h2>
-      {ativas.length === 0 && <p>A fila está vazia.</p>}
+      {fila.length === 0 && <p>A fila está vazia.</p>}
       <Grupo titulo="Pendentes" linhas={pendentes} />
       <Grupo titulo="Processando" linhas={de("processing")} />
       {de("failed").length > 1 && (
