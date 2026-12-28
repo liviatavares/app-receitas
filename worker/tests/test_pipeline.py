@@ -821,28 +821,30 @@ def test_comando_cria_o_dir_de_trabalho_quando_ele_ainda_nao_existe(cfg, gguf_fa
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root escreve em diretório sem permissão")
 def test_comando_em_watch_reconfere_o_dir_a_cada_passada(cfg, gguf_falso, tmp_path, monkeypatch,
-                                                         capsys):
+                                                         caplog):
     """Conferir só na partida não basta: sob `--watch` o diretório pode deixar de ser gravável
     DEPOIS — disco enchendo, permissão mudada — e aí volta o defeito inteiro (`OSError` por
     link, transitório, fila inteira em `failed`). A segunda passada tem de ser recusada antes
-    de reivindicar qualquer coisa.
+    de reivindicar qualquer coisa, **e o worker continua de pé**: a condição é externa e das
+    mais recuperáveis (um `chmod` desfeito), e o serviço morrer calado é o modo de falha que
+    esta branch combate em todo lugar.
 
     O `dormir` conta, como em `test_comando_em_watch_repete_e_espera_o_intervalo`, e isso é o
     teste e não enfeite: com um `dormir` idempotente (`lambda s: trabalho.chmod(0o500)`) a
     ausência da checagem não produz condição de saída nenhuma, e o laço gira para sempre — o
-    teste TRAVA em vez de falhar, que é prova nenhuma. Aqui a segunda espera é a prova de que a
-    segunda passada NÃO foi recusada, e ela sai por asserção em milissegundos."""
+    teste TRAVA em vez de falhar, que é prova nenhuma. Aqui a segunda espera é a única saída, e
+    a contagem de passadas sai por asserção em milissegundos."""
     from worker import __main__ as comando
     trabalho = tmp_path / "trabalho"
     trabalho.mkdir()
     passadas, esperas = [], []
 
-    def dormir(_s):
-        esperas.append(1)
+    def dormir(s):
+        esperas.append(s)
         if len(esperas) == 1:
             trabalho.chmod(0o500)   # entre a primeira e a segunda passada
         else:
-            raise AssertionError("a segunda passada não foi recusada")
+            raise KeyboardInterrupt   # a prova está feita; é assim que se sai do --watch
     try:
         monkeypatch.setattr(config, "carregar", lambda: Config(
             supabase_url="x", service_role_key="y", dir_trabalho=trabalho,
@@ -850,9 +852,76 @@ def test_comando_em_watch_reconfere_o_dir_a_cada_passada(cfg, gguf_falso, tmp_pa
         monkeypatch.setattr(db, "cliente", lambda cfg: "cliente-falso")
         monkeypatch.setattr(pipeline, "drenar_uma_vez",
                             lambda *a, **k: passadas.append(1) or (0, 0))
-        assert comando.principal(["--watch"], dormir=dormir) == 2
-        assert len(passadas) == 1
-        assert "diretório de trabalho" in capsys.readouterr().err
+        with caplog.at_level(logging.INFO, logger="worker"):
+            assert comando.principal(["--watch"], dormir=dormir) == 0
+        assert len(passadas) == 1   # a segunda passada não drenou nada
+        erros = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert len(erros) == 1 and "diretório de trabalho" in erros[0].getMessage()
+    finally:
+        trabalho.chmod(0o700)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root escreve em diretório sem permissão")
+def test_o_recuo_entre_passadas_recusadas_dobra_e_tem_teto(cfg, gguf_falso, tmp_path, monkeypatch):
+    """Intervalo fixo seria PIOR que a saída 2 que isto substituiu: um `ERROR` a cada 30 s é
+    mais ruidoso que o laço de reinício de 60 s que o `RestartPreventExitStatus=2` existe para
+    evitar — o conserto importaria, dobrado, o problema que a linha do systemd resolvia. Com o
+    recuo, uma noite inteira de diretório fora cabe num punhado de linhas no journal; com o
+    teto, a passada volta sozinha minutos depois de ela consertar a permissão."""
+    from worker import __main__ as comando
+    trabalho = tmp_path / "trabalho"
+    trabalho.mkdir()
+    esperas = []
+
+    def dormir(s):
+        esperas.append(s)
+        trabalho.chmod(0o500)        # e nunca mais volta: toda passada seguinte é recusada
+        if len(esperas) == 8:
+            raise KeyboardInterrupt
+    try:
+        monkeypatch.setattr(config, "carregar", lambda: Config(
+            supabase_url="x", service_role_key="y", dir_trabalho=trabalho,
+            caminho_modelo=gguf_falso))
+        monkeypatch.setattr(db, "cliente", lambda cfg: "cliente-falso")
+        monkeypatch.setattr(pipeline, "drenar_uma_vez", lambda *a, **k: (0, 0))
+        assert comando.principal(["--watch"], dormir=dormir) == 0
+        # a primeira espera é a do intervalo normal (a passada 1 rodou); daí em diante, recusa
+        i, teto = cfg.intervalo_s, comando.TETO_DO_RECUO_S
+        assert esperas == [i, 2 * i, 4 * i, 8 * i, 16 * i, teto, teto, teto]
+    finally:
+        trabalho.chmod(0o700)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root escreve em diretório sem permissão")
+def test_o_dir_que_volta_a_ser_gravavel_volta_a_drenar_no_intervalo_normal(
+        cfg, gguf_falso, tmp_path, monkeypatch):
+    """O outro lado do recuo: sem zerar a contagem, um diretório que some uma noite deixaria o
+    worker esperando 10 min entre passadas para sempre depois de consertado — e ela não tem
+    como saber que precisa reiniciar o serviço."""
+    from worker import __main__ as comando
+    trabalho = tmp_path / "trabalho"
+    trabalho.mkdir()
+    passadas, esperas = [], []
+
+    def dormir(s):
+        esperas.append(s)
+        # quebra, conserta, quebra de novo: a segunda recusa tem de recomeçar o recuo do
+        # primeiro degrau, e é só na QUARTA espera que a contagem zerada aparece.
+        trabalho.chmod(0o500 if len(esperas) % 2 else 0o700)
+        if len(esperas) == 4:
+            raise KeyboardInterrupt
+    try:
+        monkeypatch.setattr(config, "carregar", lambda: Config(
+            supabase_url="x", service_role_key="y", dir_trabalho=trabalho,
+            caminho_modelo=gguf_falso))
+        monkeypatch.setattr(db, "cliente", lambda cfg: "cliente-falso")
+        monkeypatch.setattr(pipeline, "drenar_uma_vez",
+                            lambda *a, **k: passadas.append(1) or (0, 0))
+        assert comando.principal(["--watch"], dormir=dormir) == 0
+        i = cfg.intervalo_s
+        assert len(passadas) == 2               # a de antes e a de depois da recusa
+        # intervalo, recuo, intervalo normal de novo, e o recuo recomeçado do primeiro degrau
+        assert esperas == [i, 2 * i, i, 2 * i]
     finally:
         trabalho.chmod(0o700)
 

@@ -15,6 +15,25 @@ consegui extrair", e nos dois casos nada havia de errado com os links.
 
 A checagem do diretório se repete a cada passada, não só na partida: sob `--watch` ele pode
 deixar de ser gravável depois de o worker já estar de pé.
+
+**Na partida e no meio do `--watch` ela termina diferente, e isso é decidido, não acidental.**
+Na partida: saída 2, que o `RestartPreventExitStatus=2` do serviço systemd trata como recusa
+deliberada e não reinicia. No meio do `--watch`: `ERROR` no log, a passada é pulada e o worker
+continua de pé, com recuo exponencial entre as tentativas.
+
+O argumento é a inconsistência que havia aqui dentro. Duas condições externas e recuperáveis
+derrubam uma passada do `--watch`: banco fora (a exceção escapa, o processo morre com código 1
+e o systemd o traz de volta, e quando o banco voltar a fila drena sozinha) e diretório fora
+(saía com 2, e o serviço morria de vez). A segunda é a MAIS recuperável das duas — `chmod`
+desfeito, disco esvaziado, mount que voltou — e era a tratada como fatal. A assimetria não foi
+decidida, caiu, e caiu no lado em que a tela não grita: `import_queue` continua inteira, os
+pendentes continuam pendentes, e nada avisa que ninguém está drenando.
+
+O recuo existe porque o conserto ingênuo importava, dobrado, o problema que o
+`RestartPreventExitStatus=2` evita: um `ERROR` a cada 30 s indefinidamente é mais ruidoso que
+o laço de reinício a cada 60 s. Dobrando a espera a cada recusa seguida, com teto, o journal
+ganha um punhado de linhas em vez de duas por minuto, e a mensagem que ela precisa ler continua
+sendo a primeira e a mais recente.
 """
 import argparse
 import logging
@@ -24,6 +43,13 @@ from pathlib import Path
 
 from worker import config, db, modelo_local, pipeline
 from worker.config import Config
+
+log = logging.getLogger("worker")
+
+# Teto do recuo entre passadas recusadas. Dez minutos: longo o bastante para o journal não
+# encher (são ~6 linhas por hora no pior caso) e curto o bastante para a passada voltar
+# sozinha logo depois de ela consertar a permissão, sem precisar reiniciar o serviço.
+TETO_DO_RECUO_S = 600
 
 
 class ErroDeConfiguracao(RuntimeError):
@@ -147,13 +173,35 @@ def principal(argv=None, *, dormir=time.sleep) -> int:
         print(f"worker: {erro}", file=sys.stderr)
         return 2
     cli = db.cliente(cfg)
+    recusas = 0   # passadas recusadas em sequência; zera na primeira que der certo
     try:
         while True:
             # A cada passada, não só na partida: sob `--watch` o diretório pode deixar de ser
             # gravável DEPOIS (disco enchendo, permissão mudada), e aí o defeito volta inteiro
             # — `OSError` por link, transitório, fila inteira em `failed`. São três syscalls
             # contra um lote de mais de uma hora.
-            verificar_dir_trabalho(cfg)
+            #
+            # O `try` é estreito de propósito, em volta desta chamada só: `verificar_dir_trabalho`
+            # é a única `ErroDeConfiguracao` levantada dentro do laço (o modelo é conferido
+            # antes dele), então o contrato da partida — saída 2, palavra por palavra — não é
+            # tocado, inclusive para quem roda `python -m worker` avulso.
+            try:
+                verificar_dir_trabalho(cfg)
+            except ErroDeConfiguracao as erro:
+                if not args.watch:
+                    # Passada avulsa: não há passada seguinte a esperar, então recusar é sair.
+                    print(f"worker: {erro}", file=sys.stderr)
+                    return 2
+                recusas += 1
+                espera = min(cfg.intervalo_s * 2 ** recusas, TETO_DO_RECUO_S)
+                log.error("passada recusada (%d seguida(s)): %s Tento de novo em %d s; o "
+                          "serviço continua de pé.", recusas, erro, espera)
+                dormir(espera)
+                continue
+            if recusas:
+                log.info("o diretório de trabalho voltou a ser gravável depois de %d passada(s) "
+                         "recusada(s); drenando de novo", recusas)
+                recusas = 0
             processadas, falhadas = pipeline.drenar_uma_vez(cli, cfg, cliente=cliente)
             if not args.watch:
                 # Numa passada avulsa com a fila vazia o log não diria nada, e ficar sem
@@ -161,11 +209,6 @@ def principal(argv=None, *, dormir=time.sleep) -> int:
                 print(f"worker: {processadas} processada(s), {falhadas} falhada(s)")
                 return 0
             dormir(cfg.intervalo_s)
-    except ErroDeConfiguracao as erro:
-        # Pré-condição que caiu no meio do `--watch`: sai com 2 do mesmo jeito, que é o que o
-        # `RestartPreventExitStatus=2` do serviço systemd já trata.
-        print(f"worker: {erro}", file=sys.stderr)
-        return 2
     except KeyboardInterrupt:
         # Ctrl-C no meio da espera é como se sai do --watch, não um erro.
         print("worker: encerrado", file=sys.stderr)

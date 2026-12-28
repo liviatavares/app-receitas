@@ -323,12 +323,24 @@ fim de cada link. Fica em `~/.cache/receitas-worker` e não há variável para
 trocá-lo — se precisar, é uma linha em `worker/config.py`.
 
 **Antes de cada passada** o worker cria o diretório se não existir e prova que
-consegue escrever nele, escrevendo um arquivo de 2 bytes e apagando. Não
-conseguindo, se recusa a rodar com saída 2, sem tocar na fila. A checagem é por
-passada e não só na partida porque, sob `--watch`, o diretório pode deixar de
-ser gravável depois — e, sem ela, cada link viraria uma falha transitória, três
-tentativas por link, a fila inteira em "não consegui extrair" sem um download
-sequer ter sido tentado.
+consegue escrever nele, escrevendo um arquivo de 2 bytes e apagando. A checagem
+é por passada e não só na partida porque, sob `--watch`, o diretório pode deixar
+de ser gravável depois — e, sem ela, cada link viraria uma falha transitória,
+três tentativas por link, a fila inteira em "não consegui extrair" sem um
+download sequer ter sido tentado.
+
+Não conseguindo escrever, o que acontece depende de quando:
+
+- **na partida** (e numa passada avulsa) ele se recusa a rodar com saída 2, sem
+  tocar na fila. É a recusa deliberada que o serviço systemd não reinicia;
+- **no meio do `--watch`** ele registra `ERROR` no journal, pula aquela passada e
+  continua de pé, esperando o dobro do intervalo a cada recusa seguida, até dez
+  minutos, e voltando ao intervalo normal na primeira passada que der certo.
+  Permissão mudada, disco cheio e mount que caiu são condições que voltam
+  sozinhas; um serviço que morre calado, não — a fila continuaria inteira na tela
+  de importar, com os pendentes pendentes, e nada avisando que ninguém está
+  drenando. O recuo existe para o journal não virar uma linha a cada 30 s, que
+  era exatamente o barulho que `RestartPreventExitStatus=2` evita.
 
 ### Rodar
 
@@ -421,7 +433,9 @@ São dois caminhos:
 
 Diretório de trabalho sem permissão não entra nessa lista porque nem chega lá:
 antes de cada passada o worker escreve um arquivo de 2 bytes ali e o apaga, e se
-isso falhar ele se recusa a rodar (ver "O diretório de trabalho", acima). O que
+isso falhar ele recusa a passada inteira — saindo com 2 na partida, ou pulando a
+passada e registrando `ERROR` no meio do `--watch` (ver "O diretório de
+trabalho", acima). O que
 essa sonda prova é que **dá para escrever** — não que há espaço para o lote.
 Disco que enche no meio da passada ainda gasta a tentativa da linha da vez.
 
