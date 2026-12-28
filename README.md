@@ -316,6 +316,20 @@ Quem quiser deliberadamente usar a API da Anthropic pede por escrito
 (`python -m worker --modelo anthropic`) e paga por isso. O silêncio nunca
 leva à API paga.
 
+#### O diretório de trabalho
+
+É onde o áudio de cada vídeo é baixado antes de ser transcrito, e é apagado ao
+fim de cada link. Fica em `~/.cache/receitas-worker` e não há variável para
+trocá-lo — se precisar, é uma linha em `worker/config.py`.
+
+**Antes de cada passada** o worker cria o diretório se não existir e prova que
+consegue escrever nele, escrevendo um arquivo de 2 bytes e apagando. Não
+conseguindo, se recusa a rodar com saída 2, sem tocar na fila. A checagem é por
+passada e não só na partida porque, sob `--watch`, o diretório pode deixar de
+ser gravável depois — e, sem ela, cada link viraria uma falha transitória, três
+tentativas por link, a fila inteira em "não consegui extrair" sem um download
+sequer ter sido tentado.
+
 ### Rodar
 
 Da **raiz do repositório** (é de lá que o pacote `worker` é encontrado):
@@ -370,9 +384,20 @@ esperar, ou trocar de rede, e então mandar de novo.
 por linha da fila, então 88 falhadas são 88 cliques; colar os links outra vez
 **não** resolve, porque a tela não enfileira link que já tem receita (e a falha
 permanente cria a receita, de propósito, para você poder colar a transcrição).
-Dá para devolver tudo de uma vez pelo Studio
-(`update import_queue set status = 'pending' where status = 'failed'`), e um
-botão "tentar todas as falhadas" está anotado como trabalho pendente no app.
+Dá para devolver tudo de uma vez pelo Studio:
+
+```sql
+update import_queue set status = 'pending', error = null where status = 'failed';
+```
+
+O `error = null` não é enfeite: a tela mostra `Erro: ...` sem olhar o status,
+então sem ele as 88 voltam a pendentes ainda exibindo o erro antigo (é o que o
+botão faz, e é por isso que ele limpa). Um botão "tentar todas as falhadas" está
+anotado como trabalho pendente no app.
+
+(Quem for mexer nisso: `recipes` é o **segundo** guarda da recolagem. O primeiro
+é a própria linha falhada, que continua em `import_queue`, e atrás dos dois há a
+unique em `url`. Limpar `recipes` não destrava a recolagem.)
 
 Mesmo assim o bloqueio fecha a linha já na primeira tentativa em vez de gastar
 três: descobrir em minutos, com a explicação na tela, vale mais do que três
@@ -394,9 +419,11 @@ São dois caminhos:
   a fila, com as tentativas que ela já tinha. Um erro que só uma linha dispara
   não derruba a passada: aquela linha é marcada como falha e as outras seguem.
 
-Disco cheio e diretório sem permissão não entram nessa lista porque nem chegam
-lá: são conferidos na partida, junto com o modelo, e o comando se recusa a
-rodar (ver "Configurar").
+Diretório de trabalho sem permissão não entra nessa lista porque nem chega lá:
+antes de cada passada o worker escreve um arquivo de 2 bytes ali e o apaga, e se
+isso falhar ele se recusa a rodar (ver "O diretório de trabalho", acima). O que
+essa sonda prova é que **dá para escrever** — não que há espaço para o lote.
+Disco que enche no meio da passada ainda gasta a tentativa da linha da vez.
 
 O diretório de trabalho (`~/.cache/receitas-worker` por padrão) é apagado ao
 fim de cada linha, inclusive quando ela falha: o áudio baixado é lixo e a
@@ -442,7 +469,9 @@ ocupada, são duas outras coisas:
   paralelo), as extrações foram de 105 a 210 s, média ~155.
 
 Daí a faixa honesta para **as 88 de uma vez, só de extração: de 1,2 h a 3,8 h**
-— 88 × 50 s com a máquina quieta, 88 × 155 s com ela em carga pesada. No pior
+— 88 × 50 s no ritmo da bateria (máquina compartilhada, carga ~10) e 88 × 155 s
+no ritmo medido sob carga pesada (~12, com o navegador aberto). Nenhuma das
+duas medições é de máquina parada; não há número medido para esse caso. No pior
 caso individual medido (210 s) seriam 5,1 h. A transcrição vem por cima: o
 único número medido dela é 5 s para um áudio de 3,8 s, e vídeo de verdade ainda
 não foi cronometrado.
