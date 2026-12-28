@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { withDb } from "./helpers/db";
 import { getDb } from "@/lib/supabase/db";
 import { extrairLinks, separarLinhas } from "@/lib/links";
-import { enfileirar, retentar } from "@/app/importar/actions";
+import { enfileirar, retentar, retentarTodas } from "@/app/importar/actions";
 
 const TT = "https://tiktok.com/@a/video/123";
 
@@ -216,5 +216,49 @@ describe("retentar", () => {
         { url: "https://tiktok.com/@a/video/1", status: "pending", error: null },
         { url: "https://tiktok.com/@a/video/2", status: "processing", error: null },
       ]);
+    }));
+});
+
+describe("retentarTodas", () => {
+  it("devolve todas as falhadas de uma vez e não toca em processing nem done", () =>
+    withDb(async () => {
+      const db = getDb();
+      await db.from("import_queue").insert([
+        { url: "https://tiktok.com/@a/video/1", status: "failed", error: "Your IP address is blocked" },
+        { url: "https://tiktok.com/@a/video/2", status: "failed", error: "Your IP address is blocked" },
+        { url: "https://tiktok.com/@a/video/3", status: "processing" },
+        { url: "https://tiktok.com/@a/video/4", status: "done" },
+      ]);
+      expect(await retentarTodas()).toBe(2);
+      const { data } = await db.from("import_queue").select("url, status, error").order("url");
+      expect(data).toEqual([
+        { url: "https://tiktok.com/@a/video/1", status: "pending", error: null },
+        { url: "https://tiktok.com/@a/video/2", status: "pending", error: null },
+        { url: "https://tiktok.com/@a/video/3", status: "processing", error: null },
+        { url: "https://tiktok.com/@a/video/4", status: "done", error: null },
+      ]);
+    }));
+
+  it("sem falha nenhuma não muda nada e devolve 0", () =>
+    withDb(async () => {
+      const db = getDb();
+      await db.from("import_queue").insert([{ url: "https://tiktok.com/@a/video/1", status: "pending" }]);
+      expect(await retentarTodas()).toBe(0);
+      const { data } = await db.from("import_queue").select("status");
+      expect(data).toEqual([{ status: "pending" }]);
+    }));
+
+  it("limpa `error` junto, que é o que o worker precisa para a linha voltar limpa", () =>
+    withDb(async () => {
+      const db = getDb();
+      // 88 falhadas é o cenário real: bloqueio de IP na noite da carga, a fila inteira em
+      // `failed` na primeira tentativa. É esta tela que substitui o SQL no Studio.
+      const oitentaEOito = Array.from({ length: 88 }, (_, i) => ({
+        url: `https://tiktok.com/@a/video/${i + 1}`, status: "failed" as const, error: "Your IP address is blocked",
+      }));
+      await db.from("import_queue").insert(oitentaEOito);
+      expect(await retentarTodas()).toBe(88);
+      const { data } = await db.from("import_queue").select("id").eq("status", "pending").is("error", null);
+      expect(data).toHaveLength(88);
     }));
 });

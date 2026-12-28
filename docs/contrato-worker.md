@@ -3,6 +3,12 @@
 Vale para o worker do plano 2 (extração). A app web grava o que está abaixo; o
 worker precisa respeitar.
 
+**O worker existe.** Está em `worker/`, e este documento deixou de ser só promessa:
+quem cumpre as regras daqui é `worker/gravacao.py` (`gravar` e `registrar_falha`),
+chamado pelo laço em `worker/pipeline.py`; `worker/tests/test_gravacao.py` prova
+cada uma delas contra o Postgres de verdade. As duas varreduras da próxima seção
+são `drenar_uma_vez`, e como rodá-lo está na seção "O worker" do README.
+
 ## Duas filas, e o que o worker cria
 
 O worker varre **duas** filas:
@@ -73,3 +79,26 @@ acima resolve: o pedido é mais recente que a última correção, então a inser
 está liberada e o worker extrai do texto; se ela corrigir qualquer coisa depois,
 `manual_edit_at` passa à frente e o worker volta a só preencher nulos. Nenhum
 dos dois caminhos apaga ou sobrescreve o que é `manual`.
+
+## `status` e campos da própria receita
+
+- `status` é dado derivado, do worker: é recalculado a partir das linhas que de fato estão
+  em `recipe_ingredients` a cada gravação, também em receita curada e com a inserção fechada
+  (`complete` só com pelo menos um ingrediente e modo de preparo). Quantidade nula não conta
+  como incompleta: a regra nº 1 manda nular o que a fonte não disse, e sal a gosto é receita
+  correta, não receita quebrada.
+  Nenhuma tela o escreve à mão, só `colarTranscricao` (volta a `pending`).
+- Em receita com `manual_edit_at`, `title`, `instructions`, `servings` e `caption` só são
+  preenchidos se nulos (é a regra "só preenche campos nulos", com `status` como a única
+  exceção, declarada acima). `title` igual à `source_url` conta como vazio: é o marcador que o
+  worker grava ao criar a linha sem título, tanto em `registrar_falha` quanto em `gravar` quando
+  `receita_encontrada` é falso. `registrar_falha` só escreve `title` ao criar.
+- Em receita sem `manual_edit_at`, a extração nova sobrescreve `title`, `instructions`,
+  `servings` e `caption` por inteiro (só com valor não nulo: extração que não trouxe o campo não
+  o apaga). Sem curadoria não há intenção humana a proteger, e é o mesmo raciocínio da reextração
+  das linhas, no bullet seguinte.
+- Em receita sem `manual_edit_at`, a reextração apaga as linhas `source = 'auto'` de
+  `recipe_ingredients` e `recipe_tags` antes de inserir: substitui o que o worker pôs, em vez de
+  somar ao erro da extração anterior. Linha `manual` nunca é apagada, nem sem carimbo; em receita
+  com `manual_edit_at` nada é apagado.
+- O motivo da falha não tem coluna em `recipes`: fica em `import_queue.error`.

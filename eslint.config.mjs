@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // O venv do worker tem JS de terceiros dentro do `yt_dlp` (um solver de JS do YouTube),
+    // e o aviso dele aparecia em todo `npx eslint`. Não é código nosso e não é TypeScript.
+    "worker/.venv/**",
   ]),
 ]);
 

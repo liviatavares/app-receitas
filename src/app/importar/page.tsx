@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/supabase/db";
-import { enfileirar, retentar } from "./actions";
+import { enfileirar, retentar, retentarTodas } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +21,12 @@ async function colar(formData: FormData) {
 async function tentarDeNovo(formData: FormData) {
   "use server";
   await retentar(String(formData.get("id")));
+  revalidatePath("/importar");
+}
+
+async function tentarTodasDeNovo() {
+  "use server";
+  await retentarTodas();
   revalidatePath("/importar");
 }
 
@@ -105,6 +111,15 @@ export default async function Importar({ searchParams }: { searchParams: Promise
       {fila.length === 0 && <p>A fila está vazia.</p>}
       <Grupo titulo="Pendentes" linhas={pendentes} />
       <Grupo titulo="Processando" linhas={de("processing")} />
+      {de("failed").length > 1 && (
+        // O caminho de volta da pior noite possível: com bloqueio de IP, os 88 links falham na
+        // primeira tentativa, e recolar não adianta (a falha permanente já criou a linha na fila
+        // e a receita, e `enfileirar` descarta as duas). Sem este botão, o que sobra é um
+        // `UPDATE` no Supabase Studio ou 88 cliques.
+        <form action={tentarTodasDeNovo}>
+          <button type="submit">Tentar de novo todas as {de("failed").length} que falharam</button>
+        </form>
+      )}
       <Grupo titulo="Falharam" linhas={de("failed")} comRetentar />
     </main>
   );

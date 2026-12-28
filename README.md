@@ -50,8 +50,8 @@ Duas metades que se falam só pelo banco:
    │                      │          │  máquina            │
    │  despensa            │          │                     │
    │  ranking / busca     │          │  yt-dlp → ffmpeg    │
-   │  catálogo            │          │  → whisper / OCR    │
-   │  caixa de links  ────┼──fila──▶ │  → LLM extrai       │
+   │  catálogo            │          │  → whisper (local)  │
+   │  caixa de links  ────┼──fila──▶ │  → LLM local extrai │
    └──────────┬───────────┘          └──────────┬──────────┘
               │                                 │
               └────────▶  Postgres (Supabase) ◀─┘
@@ -102,11 +102,15 @@ está de pé hoje:
 | **Home / ranking** — três faixas, filtros, busca | ✅ |
 | **Detalhe da receita e correção manual** | ✅ |
 | **Caixa de links e estado da fila** — tela `/importar` | ✅ |
-| Worker de importação (Python) | 🔜 plano 2, ainda não começou |
+| **Worker de importação (Python)** — download, transcrição, extração por modelo local, laço das duas filas | ✅ |
 | Sugestões de receitas parecidas | 🔜 fase 2 |
 
-Enquanto o worker não existe, as receitas entram à mão no banco — o site
-inteiro já funciona em cima delas.
+O worker (6 tasks, no mesmo regime) está de pé e testado contra o Postgres de
+verdade, mas **ainda não rodou numa fila de links de verdade**: nenhum teste
+baixa vídeo do TikTok, por decisão — o `yt-dlp` é exercitado contra saída
+gravada. A primeira carga das 88 é também o primeiro contato dele com a
+internet. Ver "O worker", abaixo. Receita continua podendo entrar à mão no
+banco.
 
 > ✅ quer dizer: implementado, revisado e com testes passando contra
 > Postgres de verdade. As telas ainda têm uma passada de navegador
@@ -243,6 +247,271 @@ Enquanto houver pendente, a tela avisa que **o worker precisa rodar no seu
 computador** para essas receitas entrarem no catálogo. Isso é o desenho,
 não uma falha: consultar despensa e ranking funciona com o computador
 desligado; importar, não.
+
+---
+
+## O worker
+
+O worker é a metade Python, e é quem esvazia a fila que `/importar` enche.
+Para cada link ele baixa o que é público (`yt-dlp`, **sem cookies, nunca** —
+nem os de um `yt-dlp.conf` seu: o worker chama com `--ignore-config`),
+transcreve o áudio na própria máquina (Whisper `small`, CPU, int8), manda
+transcrição e legenda para um modelo de linguagem que também roda na própria
+máquina, e grava a receita — ingrediente por ingrediente — no mesmo Postgres
+que o site lê. Nada sai da máquina a não ser o download do vídeo e a escrita
+no banco.
+
+### Instalar
+
+Precisa de **Python 3.11+**, do **ffmpeg** do sistema (quem extrai o áudio do
+vídeo) e de um compilador C — `llama-cpp-python` não tem wheel de CPU para o
+Python 3.13 e compila do fonte na instalação, em uns 2 min e meio.
+
+```bash
+sudo apt install ffmpeg build-essential      # ou o equivalente da sua distro
+python -m venv worker/.venv
+worker/.venv/bin/pip install -r worker/requirements.txt
+```
+
+### Configurar
+
+```bash
+cp .env.worker.example .env.worker      # ignorado pelo git; nunca commite a chave real
+```
+
+| variável | o que é |
+|---|---|
+| `SUPABASE_URL` | o mesmo banco que o site usa (local: o que `npx supabase status` imprime) |
+| `SUPABASE_SERVICE_ROLE_KEY` | a **service role**. Ela ignora o RLS: é segredo, e só existe aqui — não vai para a Vercel nem para o navegador. |
+| `RECEITAS_MODELO_GGUF` | o caminho do arquivo `.gguf` do modelo que extrai a receita |
+
+**O modelo de extração é local, e é o caminho padrão.** Não há chave de API a
+configurar, e isso não é preferência: custo recorrente perto de zero é
+requisito do projeto. O peso medido e escolhido é o
+**Qwen3-4B-Instruct-2507 Q4_K_M** (2,5 GB), do repositório
+[`unsloth/Qwen3-4B-Instruct-2507-GGUF`](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)
+no Hugging Face — o repositório oficial publica a variante híbrida, com
+"thinking", que não serve aqui. Baixe o arquivo
+`Qwen3-4B-Instruct-2507-Q4_K_M.gguf` para fora da árvore do repositório
+(**nenhum `.gguf` entra no git**) e aponte a variável para ele:
+
+```bash
+mkdir -p ~/.cache/receitas-worker/modelos
+# baixe Qwen3-4B-Instruct-2507-Q4_K_M.gguf para essa pasta, e no .env.worker:
+#   RECEITAS_MODELO_GGUF=~/.cache/receitas-worker/modelos/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+```
+
+**Sem essa variável — ou com ela apontando para um arquivo que não existe, ou
+para um `.gguf` que o llama.cpp não consegue carregar — o comando se recusa a
+rodar.** É de propósito, e é a proteção mais importante
+daqui: antes dela, um worker sem modelo baixava e transcrevia cada vídeo
+(minutos de CPU por link) para só então chamar a API paga da Anthropic, que
+está sem saldo. A fila inteira viraria "não consegui extrair" depois de horas
+de trabalho. A checagem acontece **antes de o primeiro item ser
+reivindicado**: nenhuma linha da fila é tocada, nenhuma tentativa é gasta. Ela
+inclui **carregar o peso de verdade** — um download truncado passaria por uma
+checagem que só olhasse se o arquivo existe, e aí cada link seria baixado e
+transcrito antes de o modelo falhar.
+
+Quem quiser deliberadamente usar a API da Anthropic pede por escrito
+(`python -m worker --modelo anthropic`) e paga por isso. O silêncio nunca
+leva à API paga.
+
+#### O diretório de trabalho
+
+É onde o áudio de cada vídeo é baixado antes de ser transcrito, e é apagado ao
+fim de cada link. Fica em `~/.cache/receitas-worker` e não há variável para
+trocá-lo — se precisar, é uma linha em `worker/config.py`.
+
+**Antes de cada passada** o worker cria o diretório se não existir e prova que
+consegue escrever nele, escrevendo um arquivo de 2 bytes e apagando. A checagem
+é por passada e não só na partida porque, sob `--watch`, o diretório pode deixar
+de ser gravável depois — e, sem ela, cada link viraria uma falha transitória,
+três tentativas por link, a fila inteira em "não consegui extrair" sem um
+download sequer ter sido tentado.
+
+Não conseguindo escrever, o que acontece depende de quando:
+
+- **na partida** (e numa passada avulsa) ele se recusa a rodar com saída 2, sem
+  tocar na fila. É a recusa deliberada que o serviço systemd não reinicia;
+- **no meio do `--watch`** ele registra `ERROR` no journal, pula aquela passada e
+  continua de pé, esperando o dobro do intervalo a cada recusa seguida, até dez
+  minutos, e voltando ao intervalo normal na primeira passada que der certo.
+  Permissão mudada, disco cheio e mount que caiu são condições que voltam
+  sozinhas; um serviço que morre calado, não — a fila continuaria inteira na tela
+  de importar, com os pendentes pendentes, e nada avisando que ninguém está
+  drenando. O recuo existe para o journal não virar uma linha a cada 30 s, que
+  era exatamente o barulho que `RestartPreventExitStatus=2` evita.
+
+### Rodar
+
+Da **raiz do repositório** (é de lá que o pacote `worker` é encontrado):
+
+```bash
+worker/.venv/bin/python -m worker            # uma passada: drena as duas filas e sai
+worker/.venv/bin/python -m worker --watch    # fica rodando, uma passada a cada 30 s
+```
+
+`--watch` sai limpo no Ctrl-C. Para que ele suba junto com a máquina, há
+`worker/receitas-worker.service.example` — um serviço de usuário do systemd,
+com as instruções no topo do arquivo. Ele é opcional; o jeito normal é rodar à
+mão quando houver link para importar.
+
+**A primeira execução baixa o modelo do Whisper** (`small`, 460 MB medidos, uma
+vez só, para `~/.cache/huggingface`). Antes dela, o `.gguf` da extração já
+tem de estar no disco — esse ninguém baixa por você.
+
+### O que ele faz com a fila
+
+Uma passada pega uma linha por vez, marca `processing` e, no fim, fecha a linha
+num de três estados:
+
+- **`done`** — a receita entrou. Ela nasce `complete` se tem pelo menos um
+  ingrediente e um modo de preparo; senão, `incomplete`, e a home mostra
+  *(receita incompleta)* ao lado do nome.
+- **`failed` de vez** — perfil privado, vídeo removido, link que exige login,
+  transmissão ao vivo, vídeo maior que 15 min, slideshow do TikTok (o `yt-dlp`
+  só entrega o áudio desses) e **bloqueio de IP pelo TikTok**. O erro fica na linha da fila, a tela de importar
+  o mostra, e **a receita é criada mesmo assim**, com `failed`, justamente para
+  você poder abrir e colar a transcrição à mão. No site ela aparece como "não
+  consegui extrair".
+- **de volta para `pending`** — timeout, rede, erro de runtime do modelo. Conta
+  uma tentativa; na terceira a linha fecha como `failed` (e a receita também é
+  criada, pelo mesmo motivo). Cada passada toca cada linha no máximo uma vez,
+  então são três passadas, não três tentativas seguidas.
+
+O botão *Tentar de novo* da tela de importar **não zera o contador**: uma linha
+que já gastou as três e é retentada tem **uma** tentativa, não três. Se ela
+falhar de novo por motivo transitório, volta direto para `failed`.
+
+Erro que não melhora na segunda vez — schema, credencial, cobrança, bloqueio de
+IP — fecha na primeira, sem gastar as três tentativas em download e CPU.
+
+**Se TODOS os links falharem**, é quase certo que seja bloqueio de IP e não
+receita quebrada: o erro de cada linha, na tela de importar, vai dizer
+`Your IP address is blocked from accessing this post`. O TikTok já respondeu
+isso nesta máquina (22/12 e 27/12). Não há o que consertar no worker — é
+esperar, ou trocar de rede, e então mandar de novo.
+
+**E mandar de novo é um botão.** Com mais de uma linha falhada a tela mostra
+*Tentar de novo todas as N que falharam*, que devolve todas para pendente de uma
+vez. Colar os links outra vez **não** resolve, porque a tela não enfileira link
+que já tem receita (e a falha permanente cria a receita, de propósito, para você
+poder colar a transcrição) — e *Tentar de novo* sozinho é um `<form>` por linha,
+ou seja 88 cliques.
+
+O botão de lote só mexe em `failed` (`processing` e `done` ficam onde estão) e
+limpa o `error` junto, que não é enfeite: a tela mostra `Erro: ...` sem olhar o
+status, então sem isso as 88 voltariam a pendentes ainda exibindo o erro antigo.
+O mesmo, pelo Studio, se um dia a tela estiver fora do ar:
+
+```sql
+update import_queue set status = 'pending', error = null where status = 'failed';
+```
+
+(Quem for mexer nisso: `recipes` é o **segundo** guarda da recolagem. O primeiro
+é a própria linha falhada, que continua em `import_queue`, e atrás dos dois há a
+unique em `url`. Limpar `recipes` não destrava a recolagem.)
+
+Mesmo assim o bloqueio fecha a linha já na primeira tentativa em vez de gastar
+três: descobrir em minutos, com a explicação na tela, vale mais do que três
+tentativas que não têm como dar certo.
+
+Depois da fila dos links, a mesma passada drena a **segunda fila**: as receitas
+em que você colou a transcrição à mão. Essas não baixam nem transcrevem nada —
+o texto já está no banco.
+
+Se uma passada morrer no meio, a linha que estava sendo processada **volta para
+a fila** — e isso importa porque linha parada em "processando" é a única que a
+tela não consegue mover: o botão *Tentar de novo* só alcança as que falharam.
+São dois caminhos:
+
+- **`Ctrl-C`** devolve a linha na hora e **não gasta tentativa**. Interromper
+  uma carga de horas é esperado, não é erro.
+- **Qualquer outra morte** (o banco caiu bem na hora de fechar a linha, por
+  exemplo) deixa a linha parada, e o começo da passada seguinte a devolve para
+  a fila, com as tentativas que ela já tinha. Um erro que só uma linha dispara
+  não derruba a passada: aquela linha é marcada como falha e as outras seguem.
+
+Diretório de trabalho sem permissão não entra nessa lista porque nem chega lá:
+antes de cada passada o worker escreve um arquivo de 2 bytes ali e o apaga, e se
+isso falhar ele recusa a passada inteira — saindo com 2 na partida, ou pulando a
+passada e registrando `ERROR` no meio do `--watch` (ver "O diretório de
+trabalho", acima). O que
+essa sonda prova é que **dá para escrever** — não que há espaço para o lote.
+Disco que enche no meio da passada ainda gasta a tentativa da linha da vez.
+
+A pasta que cada linha usa dentro do diretório de trabalho
+(`~/.cache/receitas-worker`) é apagada ao fim da linha, inclusive quando ela
+falha: o áudio baixado é lixo e a próxima tentativa não aproveita nada dele.
+
+**O que você corrigiu à mão nunca é sobrescrito.** Numa receita com
+`manual_edit_at`, o worker só preenche campo vazio e nunca apaga linha sua —
+o contrato inteiro está em `docs/contrato-worker.md`.
+
+### O que esperar de ver
+
+O log sai no terminal (no systemd, `journalctl --user -u receitas-worker -f`),
+uma linha por receita, assim:
+
+```
+.../video/1: 7 ingrediente(s); imagens não lidas: 0; quantidades zeradas: frango;
+             unidades zeradas: (nenhuma); porção zerada: sim
+.../video/1: o guarda zerou frango; o modelo dissera quantity=500.0 unit=g raw_text='500 g de frango'
+```
+
+"Zerada" aqui é o guarda funcionando, não defeito: quantidade, unidade e
+porção que a fonte não sustenta viram vazio em vez de virarem invenção (é a
+regra que mais importa, lá em cima). A segunda linha diz o que o modelo tinha
+respondido antes de o guarda apagar — é o que permite, depois da primeira
+fila de verdade, saber se ele está apagando demais. Receita sem quantidade
+nenhuma continua `complete`: "sal a gosto" é receita correta.
+
+Se uma receita de carrossel vier magra, a explicação costuma ser
+`imagens não lidas: N` — o modelo local só lê texto, então carrossel sem
+legenda não tem de onde extrair, e o jeito é colar a transcrição.
+
+### Quanto tempo leva
+
+Medido na bateria da Task 4b (50 execuções, com o peso carregado uma vez e
+reaproveitado): **média de 50 s por receita com ingredientes**, mediana 49 s,
+máximo 82 s. O que piora esse número não é máquina livre contra máquina
+ocupada, são duas outras coisas:
+
+- **o carregamento do peso**, que um processo novo paga na primeira receita —
+  105 s numa medição isolada. O comando carrega o modelo na partida, antes de
+  tocar na fila, justamente para que isso aconteça uma vez e não por receita;
+- **carga concorrente**: com a máquina em carga ~12 (Chrome aberto em
+  paralelo), as extrações foram de 105 a 210 s, média ~155.
+
+Daí a faixa honesta para **as 88 de uma vez, só de extração: de 1,2 h a 3,8 h**
+— 88 × 50 s no ritmo da bateria (máquina compartilhada, carga ~10) e 88 × 155 s
+no ritmo medido sob carga pesada (~12, com o navegador aberto). Nenhuma das
+duas medições é de máquina parada, e as que existem com a máquina livre (147,
+180 e 197 s) são de execuções isoladas, em que o número está confundido com o
+carregamento do peso: não há medição limpa desse caso. Isso não quer dizer que
+máquina parada possa ser pior — as duas medições da faixa são de máquina
+compartilhada, então ela é piso, não incógnita. No pior
+caso individual medido (210 s) seriam 5,1 h. A transcrição vem por cima: o
+único número medido dela é 5 s para um áudio de 3,8 s, e vídeo de verdade ainda
+não foi cronometrado.
+
+(O `task-4b-report.md` cita "1,2 a 4,3 h"; o teto de lá sai de uma média de
+~175 s que esta seção não usa mais, porque a medição que a sustentava era de
+execuções isoladas e não da bateria.)
+
+Ou seja: é lote para deixar rodando, não coisa de esperar na tela — e vale
+rodar com o computador parado, não enquanto você usa. Depois da primeira
+carga, cada link novo é um minuto ou dois.
+
+### O que ele ainda erra
+
+Está medido, e vale saber antes de confiar nos números da tela: o modelo local
+**inventa porção** quando a fonte não diz (e o guarda apaga, daí o
+`porção zerada: sim`), lê o artigo "um" como quantidade 1 ("um leite de coco,
+uns duzentos ml" vira 1 em vez de 200 ml) e às vezes escolhe etiqueta por
+conta própria. Ingredientes, nomes e "isto não é receita" ele acerta nas
+amostras medidas. Os detalhes, com texto real, estão no relatório da Task 4b.
 
 ---
 

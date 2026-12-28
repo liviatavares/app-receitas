@@ -1,0 +1,13 @@
+{
+ "_type": "playlist",
+ "id": "CuE2WNQs6vH",
+ "title": "Post by receitas.da.ana",
+ "description": "receita de bolo de cenoura 🥕 ingredientes nas fotos",
+ "extractor": "Instagram",
+ "entries": [
+  {"id": "1", "formats": [], "thumbnails": [{"url": "https://exemplo.invalid/1.jpg", "width": 1080, "height": 1350}]},
+  {"id": "2", "formats": [], "thumbnails": [{"url": "https://exemplo.invalid/2.jpg", "width": 1080, "height": 1350}]},
+  {"id": "3", "formats": [], "thumbnails": [{"url": "https://exemplo.invalid/3.jpg", "width": 1080, "height": 1350}]},
+  {"id": "4", "formats": [], "thumbnails": [{"url": "https://exemplo.invalid/4.jpg", "width": 1080, "height": 1350}]}
+ ]
+}

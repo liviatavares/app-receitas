@@ -1,0 +1,8 @@
+supabase>=2
+python-dotenv>=1
+pytest>=8
+yt-dlp
+faster-whisper
+av<17  # faster-whisper 1.2.1 chama av.open(metadata_errors=...), que o av 19 removeu
+anthropic
+llama-cpp-python==0.3.38  # sem wheel de CPU para o Python 3.13: compila do fonte no pip install (~2 min, precisa de gcc/g++/make); fixada para o build ser reprodutivel
