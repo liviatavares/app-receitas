@@ -1,14 +1,22 @@
 # Para quem quiser que o worker suba junto com a máquina. É OPCIONAL: o jeito normal de
 # usar é rodar `python -m worker` à mão quando houver link para importar.
 #
-#   cp worker/receitas-worker.service.example ~/.config/systemd/user/receitas-worker.service
-#   # troque os dois caminhos abaixo pelo diretório de verdade do repositório
-#   systemctl --user daemon-reload
-#   systemctl --user enable --now receitas-worker
+#   bash scripts/instalar-servico-worker.sh     # preenche @REPO@ e recarrega o systemd
+#   systemctl --user start receitas-worker      # ou o botão na tela /importar
 #   journalctl --user -u receitas-worker -f     # o log da passada, ao vivo
 #
 # Serviço de USUÁRIO (--user), não de sistema: o worker lê o `.env.worker` do repositório,
 # escreve em ~/.cache e existe para a dona da máquina, não para a máquina.
+#
+# @REPO@ é marcador, não caminho: o instalador o troca pela raiz real do repositório. Editar
+# este arquivo à mão é o jeito errado — ele é o modelo, não a unidade instalada.
+#
+# As aspas NÃO são uniformes, e isso foi medido, não deduzido: o caminho deste computador tem
+# espaços ("segundo ano"), e cada diretiva trata espaço de um jeito.
+#   WorkingDirectory=  o valor inteiro é o caminho; aspas viram parte dele e o systemd recusa
+#                      com `LoadState=bad-setting` ("path is not absolute"). SEM aspas.
+#   ExecStart=         a linha é quebrada por espaço; o executável precisa de aspas.
+#   EnvironmentFile=   o resto da linha é o caminho. Sem aspas.
 
 [Unit]
 Description=Worker de importacao de receitas (drena a fila de links)
@@ -17,13 +25,13 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/app-receitas
-ExecStart=%h/app-receitas/worker/.venv/bin/python -m worker --watch
+WorkingDirectory=@REPO@
+ExecStart="@REPO@/worker/.venv/bin/python" -m worker --watch
 
 # systemd NAO herda o ambiente do seu shell. Sem esta linha, RECEITAS_MODELO_GGUF chega
 # indefinido e o comando sai com erro em vez de rodar — que e o desenho, nao um defeito:
 # ele prefere nao tocar na fila a extrair pela API paga sem ninguem ter pedido.
-EnvironmentFile=%h/app-receitas/.env.worker
+EnvironmentFile=@REPO@/.env.worker
 
 Restart=on-failure
 RestartSec=60

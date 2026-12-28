@@ -352,10 +352,40 @@ worker/.venv/bin/python -m worker            # uma passada: drena as duas filas 
 worker/.venv/bin/python -m worker --watch    # fica rodando, uma passada a cada 30 s
 ```
 
-`--watch` sai limpo no Ctrl-C. Para que ele suba junto com a máquina, há
-`worker/receitas-worker.service.example` — um serviço de usuário do systemd,
-com as instruções no topo do arquivo. Ele é opcional; o jeito normal é rodar à
-mão quando houver link para importar.
+`--watch` sai limpo no Ctrl-C.
+
+#### Ligar e desligar pela tela
+
+A tela `/importar` mostra se o worker está rodando e tem botão para ligar e
+desligar. Ela controla um serviço do systemd, e é preciso instalá-lo uma vez:
+
+```bash
+bash scripts/instalar-servico-worker.sh
+```
+
+O roteiro escreve `~/.config/systemd/user/receitas-worker.service` a partir do
+modelo em `worker/receitas-worker.service.example`, preenchendo o caminho real
+deste repositório. **Não copie o modelo à mão:** ele traz o marcador `@REPO@`, e
+cada diretiva do systemd trata espaço no caminho de um jeito diferente — este
+repositório mora em `.../segundo ano/...`, e `WorkingDirectory` com aspas é
+recusado com `LoadState=bad-setting` enquanto `ExecStart` sem aspas quebra no
+espaço. O roteiro acerta os três; a mão erra.
+
+Enquanto o serviço não estiver instalado, a tela mostra o comando acima em vez
+de um botão que não funcionaria.
+
+**O que isso não resolve:** serviço de **usuário** só roda enquanto você está
+logada. Se a ideia for deixar a fila drenando de madrugada com a sessão
+fechada, falta `loginctl enable-linger $USER` — que não está habilitado por
+padrão, de propósito, porque é uma mudança na sua conta e não no projeto.
+
+O log ao vivo:
+
+```bash
+journalctl --user -u receitas-worker -f
+```
+
+Rodar à mão continua valendo, e é o jeito mais simples quando há poucos links.
 
 **A primeira execução baixa o modelo do Whisper** (`small`, 460 MB medidos, uma
 vez só, para `~/.cache/huggingface`). Antes dela, o `.gguf` da extração já

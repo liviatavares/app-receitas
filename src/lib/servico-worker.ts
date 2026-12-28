@@ -46,7 +46,16 @@ export async function estadoDoWorker(executar: Executar = executarDeVerdade): Pr
   ]);
   if (r.codigo !== 0) return { estado: "indisponivel", motivo: r.erro.trim() };
   const p = propriedades(r.saida);
-  if (p.get("LoadState") !== "loaded") return { estado: "nao-instalado" };
+  const carga = p.get("LoadState");
+  if (carga === "not-found") return { estado: "nao-instalado" };
+  // Nem todo "não carregou" é "não instalado": `bad-setting` é unidade instalada que o systemd
+  // recusou. Dizer "instale" nesse caso manda ela repetir o que já fez.
+  if (carga !== "loaded") {
+    return {
+      estado: "indisponivel",
+      motivo: `a unidade existe mas o systemd não a aceitou (LoadState=${carga ?? "ausente"})`,
+    };
+  }
   return p.get("ActiveState") === "active" ? { estado: "rodando" } : { estado: "parado" };
 }
 

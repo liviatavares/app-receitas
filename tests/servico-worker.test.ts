@@ -30,6 +30,17 @@ describe("estadoDoWorker", () => {
     expect(await estadoDoWorker(mostra("loaded", "failed"))).toEqual({ estado: "parado" });
   });
 
+  it("unidade instalada mas com erro de sintaxe NÃO é nao-instalado", async () => {
+    // Achado medindo de verdade na Task 2: `WorkingDirectory="/caminho com espaco"` faz o
+    // systemd responder `LoadState=bad-setting`. Mapear isso para "ainda não foi instalado"
+    // mandaria ela instalar de novo um serviço que JÁ está instalado e quebrado — a tela
+    // afirmando o que não é, que é o anti-objetivo nº 1 do desenho.
+    expect(await estadoDoWorker(mostra("bad-setting", "inactive"))).toEqual({
+      estado: "indisponivel",
+      motivo: "a unidade existe mas o systemd não a aceitou (LoadState=bad-setting)",
+    });
+  });
+
   it("systemctl que não roda vira indisponivel com o motivo", async () => {
     expect(await estadoDoWorker(fake(127, "", "systemctl: command not found"))).toEqual({
       estado: "indisponivel",
