@@ -154,14 +154,15 @@ def test_cada_fragmento_permanente_e_reconhecido(stderr):
 
 def test_resposta_vazia_do_instagram_e_transitoria():
     # Pela régua da duração: esta mensagem não diz qual é a condição (limite de taxa, bloqueio
-    # ou login), e entre as candidatas há pelo menos uma que 90 s resolvem. Na dúvida sobre a
-    # duração, transitório — são 90 s contra a receita.
+    # ou login), e entre as candidatas há pelo menos uma que o tempo entre tentativas resolve.
+    # Na dúvida sobre a duração, transitório.
     assert midia.e_permanente("ERROR: [Instagram] x: Instagram sent an empty media response.") is False
 
 
 def test_limite_de_taxa_continua_transitorio():
-    """O 429 é o caso em que esperar 90 s às vezes RESOLVE — é a régua da duração no seu caso
-    mais claro, e é por isso que o recorte do bloqueio de IP não pode engolir limite de taxa.
+    """O 429 é o caso em que esperar RESOLVE, e com folga enorme: o tempo até a tentativa
+    seguinte é de uma passada inteira. É a régua da duração no seu caso mais claro, e é por isso
+    que o recorte do bloqueio de IP não pode engolir limite de taxa.
     Repare que ele afirma uma condição global do cliente tão explicitamente quanto o bloqueio
     de IP: é o caso que prova que "o que a mensagem afirma" não é a régua."""
     assert midia.e_permanente("ERROR: HTTP Error 429: Too Many Requests") is False
@@ -175,8 +176,8 @@ def test_recorte_do_bloqueio_nao_e_largo_demais():
     classificação de bloqueio nenhum.
 
     Escolhi bloqueio pelo autor, e não geo-bloqueio, porque geo-bloqueio num IP residencial
-    fixo é tão global e tão imutável em 90 s quanto bloqueio de IP — pela régua da duração ele
-    seria permanente, e o teste não pode afirmar o contrário de passagem.
+    fixo é tão global e tão imutável entre duas passadas quanto bloqueio de IP — pela régua da
+    duração ele seria permanente, e o teste não pode afirmar o contrário de passagem.
     """
     assert midia.e_permanente("ERROR: [Foo] 1: This post is blocked by the uploader") is False
 

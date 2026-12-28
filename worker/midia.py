@@ -9,21 +9,37 @@ from worker.config import Config
 
 # Trechos de stderr que não melhoram tentando de novo. O que não casar é transitório.
 #
-# A RÉGUA, e é ela que decide os casos difíceis: **permanente = não melhora dentro de
-# `max_tentativas × intervalo_s`** (3 × 30 s = 90 s de reconquista automática) **ou é
-# insatisfazível por contrato**. Com ela tudo se encaixa: o 429 ("Too Many Requests") é
-# transitório porque 90 s às vezes bastam; bloqueio de IP é permanente porque não bastam;
-# "--cookies" é insatisfazível por contrato, porque este worker nunca usa cookies.
+# A RÉGUA, e é ela que decide os casos difíceis: **permanente = não melhora dentro do tempo
+# entre uma tentativa e a seguinte, ou é insatisfazível por contrato.**
+#
+# Esse tempo é mais longo do que parece, e é por isso que o número não vem escrito aqui: uma
+# passada toca cada linha no máximo uma vez, então a tentativa 2 só vem na passada seguinte —
+# com a fila cheia, mais de uma hora depois. No `--watch` some ainda o intervalo entre
+# passadas; numa passada avulsa (`python -m worker` e pronto) **não há tentativa 2 nenhuma**
+# até alguém rodar de novo. Em suma: o transitório é generoso, e só vale a pena para o que
+# melhora sozinho em escala de hora.
+#
+# Com ela tudo se encaixa: o 429 ("Too Many Requests") é transitório com folga enorme, porque
+# uma hora resolve limite de taxa; bloqueio de IP é permanente porque uma hora não desbloqueia;
+# "--cookies" é insatisfazível por contrato, porque este worker nunca usa cookies; e
+# "video not available"/"this video is unavailable" ficam permanentes porque a
+# indisponibilidade que o TikTok anuncia assim não é de minutos — é de horas ou de nunca.
 #
 # A leitura "classifique pelo que a mensagem AFIRMA, não pelo que pode tê-la causado" ajuda a
 # ler um stderr desconhecido, mas NÃO é a régua, e já foi tentada como tal: aplicada à risca,
-# condenaria "video not available" e "this video is unavailable", que afirmam um estado e que o
-# TikTok devolve também para indisponibilidade temporária, e absolveria o 429, que afirma uma
-# condição global do cliente tão explicitamente quanto o bloqueio de IP.
+# condenaria as duas entradas de indisponibilidade acima (afirmam um estado, não uma causa) e
+# absolveria o 429, que afirma uma condição global do cliente tão explicitamente quanto o
+# bloqueio de IP.
 #
-# O que cada erro de classificação custa: para transitório, 90 s e três downloads; para
-# permanente, a reconquista automática — a linha termina em `failed` igual, mas sem as três
-# tentativas de graça. Nos dois casos a receita é criada e o botão "Tentar de novo" fica lá.
+# Daí a assimetria com a resposta vazia do Instagram, que fica transitória: lá a mensagem não
+# diz QUAL é a condição, e entre as candidatas há uma que o tempo resolve; aqui a mensagem
+# nomeia um estado do post, e nenhuma leitura dela melhora em uma hora. Na dúvida sobre a
+# duração, transitório; sobre duração conhecida e longa, permanente.
+#
+# O que cada erro de classificação custa: para transitório, três passadas e três downloads de
+# um link que não tinha chance; para permanente, a reconquista automática — a linha termina em
+# `failed` igual, mas sem as tentativas de graça. Nos dois casos a receita é criada e o botão
+# "Tentar de novo" fica lá.
 _PERMANENTES = (
     "video not available",
     "this video is unavailable",
@@ -35,15 +51,15 @@ _PERMANENTES = (
     "login required",
     "requires login",
     "--cookies",
-    # Bloqueio de IP. Permanente pela régua da duração: IP bloqueado não deixa de ser em 90 s.
-    # É condição global, não propriedade do post — se o IP está bloqueado, todo link falha
-    # igual, e repetir o download três vezes não compra chance nenhuma.
+    # Bloqueio de IP. Permanente pela régua da duração: IP bloqueado não deixa de ser dentro de
+    # uma passada. É condição global, não propriedade do post — se o IP está bloqueado, todo
+    # link falha igual, e repetir o download três vezes não compra chance nenhuma.
     #
     # Era transitório até 27/12 (decisão da Task 2, com teste); a troca é ruling de 28/12. O
-    # que ela custa, dito com honestidade: a classificação transitória dava 90 s de reconquista
-    # automática, sem clique nenhum, e a permanente dá zero. Para bloqueio de IP de verdade
-    # isso é irrelevante, porque 90 s não desbloqueiam nada; o que se ganha é ela descobrir em
-    # minutos em vez de numa noite, com a receita criada e o botão na tela.
+    # que ela custa, dito com honestidade: a classificação transitória dava duas tentativas de
+    # reconquista automática, sem clique nenhum, e a permanente dá zero. Para bloqueio de IP de
+    # verdade isso é irrelevante, porque nem horas desbloqueiam; o que se ganha é ela descobrir
+    # na primeira passada em vez de na terceira, com a receita criada e o botão na tela.
     #
     # Apoio empírico, com a ressalva que ele merece: a Task 2 viu esta mensagem ao vivo em
     # 22/12 em todos os links que tentou, e eu a vi de novo em 27/12. Mas aqueles links eram
