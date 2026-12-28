@@ -292,6 +292,7 @@ def _desistir_da_linha(cli: Client, url: str, fechar) -> str:
         log.exception("%s: nem a marcação de falha funcionou; fica para a varredura", url)
     return "failed"
 
+
 def drenar_uma_vez(cli: Client, cfg: Config, *, etapas: Etapas | None = None,
                    cliente=None) -> tuple[int, int]:
     """Drena as duas filas até as duas estarem vazias. Devolve `(processadas, falhadas)`.

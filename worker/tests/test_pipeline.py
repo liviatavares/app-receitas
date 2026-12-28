@@ -460,7 +460,8 @@ def test_falha_na_propria_escrita_de_fechamento_e_consertada_na_passada_seguinte
     assert linha_de(cli, _id_da_fila(cli, URL))["status"] == "failed"
 
 
-def test_linha_envenenada_nao_entope_a_fila(cli, fila, cfg, etapas_falsas, monkeypatch):
+def test_linha_envenenada_nao_entope_a_fila(cli, fila, cfg, etapas_falsas, monkeypatch,
+                                           caplog):
     """Um erro não previsto que só UMA linha dispara não pode matar a passada: a varredura a
     devolveria para `pending`, a reivindicação a pegaria de novo por ser a mais antiga, e ela
     mataria toda passada futura no mesmo ponto — as outras 87 nunca mais processadas. Por isso
@@ -481,9 +482,61 @@ def test_linha_envenenada_nao_entope_a_fila(cli, fila, cfg, etapas_falsas, monke
     monkeypatch.setattr(pipeline, "processar_link", processar)
     fila(URL, criada_em="2026-01-01")
     fila(OUTRA_URL, criada_em="2026-01-02")
-    assert pipeline.drenar_uma_vez(cli, cfg) == (1, 1)
+    with caplog.at_level(logging.DEBUG, logger="worker"):
+        assert pipeline.drenar_uma_vez(cli, cfg) == (1, 1)
     assert linha_de(cli, envenenada[0])["status"] == "failed"
     assert linha_de(cli, _id_da_fila(cli, OUTRA_URL))["status"] == "done"
+    # Nível ERROR e traceback: é o que separa "defeito de programação" de "mais uma receita
+    # falhada". Em `debug` isto não apareceria nem no terminal nem no journalctl.
+    assert _erros_com_traceback(caplog)
+
+
+def test_linha_envenenada_na_fila_das_coladas_nao_entope(cli, receita_curada, cfg,
+                                                        etapas_falsas, monkeypatch, caplog):
+    """O mesmo guarda da fila dos links, na fila das coladas — e aqui o laço é pior: esta fila
+    não tem `vistos`, então uma receita que voltasse a ser reivindicável repetiria para sempre.
+
+    O traceback faz parte da regra: é o que faz um defeito de programação aparecer no terminal
+    e no `journalctl` em vez de virar em silêncio "mais uma receita falhada"."""
+    from conftest import AGORA, recipe
+    primeira = receita_curada(source_url=URL, status="pending", raw_transcript="bate os ovos",
+                              transcript_pasted_at=AGORA)
+    segunda = receita_curada(source_url=OUTRA_URL, status="pending",
+                             raw_transcript="bate os ovos", transcript_pasted_at=AGORA)
+    real = pipeline.processar_transcricao_colada
+    envenenada = []
+
+    def processar(cli_, receita, cfg_, **kw):
+        if not envenenada:
+            envenenada.append(receita["id"])
+            raise RuntimeError("defeito que só esta receita dispara")
+        return real(cli_, receita, cfg_, **kw)
+
+    monkeypatch.setattr(pipeline, "processar_transcricao_colada", processar)
+    with caplog.at_level(logging.DEBUG, logger="worker"):
+        assert pipeline.drenar_uma_vez(cli, cfg) == (1, 1)
+    outra = segunda if envenenada[0] == primeira else primeira
+    assert recipe(cli, envenenada[0])["status"] == "failed"
+    assert recipe(cli, outra)["status"] == "complete"
+    assert _erros_com_traceback(caplog), "o erro não previsto tem de sair como ERROR com traceback"
+
+
+@pytest.mark.parametrize("desfecho", ["extraiu", "sem_fonte", "falhou"])
+def test_nenhum_desfecho_da_fila_das_coladas_devolve_a_receita_para_pending(
+        cli, receita_curada, cfg, etapas_falsas, desfecho):
+    """O invariante que impede esta fila de laçar, e que mora em dois módulos: ela não tem
+    `vistos`, então o que a segura é `gravacao._recalcular_status` nunca produzir `pending`.
+    Um ramo `pending` futuro ali faria a passada girar para sempre numa receita só — e o
+    comentário do laço afirma esse invariante sem nenhum teste o travando."""
+    from conftest import AGORA, recipe
+    texto = "bate os ovos"
+    if desfecho == "sem_fonte":
+        texto = "♪♪♪"
+    elif desfecho == "falhou":
+        etapas_falsas.extracao = RuntimeError("extração falhou")
+    rid = receita_curada(status="pending", raw_transcript=texto, transcript_pasted_at=AGORA)
+    pipeline.drenar_uma_vez(cli, cfg)
+    assert recipe(cli, rid)["status"] in ("complete", "incomplete", "failed")
 
 
 # --- a segunda fila, e a fila vazia ---
@@ -694,8 +747,8 @@ def test_comando_recusa_dir_de_trabalho_impossivel_sem_tocar_na_fila(cli, fila, 
     """Poder escrever em `dir_trabalho` é condição da passada inteira, não propriedade de um
     link. Como falha por link ela era transitória (`OSError` não casa com nada em
     `e_permanente`), então cada link gastava as três tentativas: medido, a fila inteira
-    terminava `failed` em três passadas — 90 s em `--watch` — com as 88 receitas criadas e
-    nenhum download jamais tentado."""
+    terminava `failed` em três passadas — pouco mais de um minuto em `--watch` — com as 88
+    receitas criadas e nenhum download jamais tentado."""
     from worker import __main__ as comando
     arquivo = tmp_path / "isto-e-um-arquivo"
     arquivo.write_text("não sou diretório")
@@ -747,6 +800,32 @@ def test_comando_cria_o_dir_de_trabalho_quando_ele_ainda_nao_existe(cfg, gguf_fa
     assert comando.principal([]) == 0
     assert novo.is_dir()
     assert list(novo.iterdir()) == []   # a sonda foi apagada
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root escreve em diretório sem permissão")
+def test_comando_em_watch_reconfere_o_dir_a_cada_passada(cfg, gguf_falso, tmp_path, monkeypatch,
+                                                         capsys):
+    """Conferir só na partida não basta: sob `--watch` o diretório pode deixar de ser gravável
+    DEPOIS — disco enchendo, permissão mudada — e aí volta o defeito inteiro (`OSError` por
+    link, transitório, fila inteira em `failed`). A segunda passada tem de ser recusada antes
+    de reivindicar qualquer coisa."""
+    from worker import __main__ as comando
+    trabalho = tmp_path / "trabalho"
+    trabalho.mkdir()
+    passadas = []
+    try:
+        monkeypatch.setattr(config, "carregar", lambda: Config(
+            supabase_url="x", service_role_key="y", dir_trabalho=trabalho,
+            caminho_modelo=gguf_falso))
+        monkeypatch.setattr(db, "cliente", lambda cfg: "cliente-falso")
+        monkeypatch.setattr(pipeline, "drenar_uma_vez",
+                            lambda *a, **k: passadas.append(1) or (0, 0))
+        # entre a primeira e a segunda passada, o diretório deixa de ser gravável
+        assert comando.principal(["--watch"], dormir=lambda s: trabalho.chmod(0o500)) == 2
+        assert len(passadas) == 1
+        assert "diretório de trabalho" in capsys.readouterr().err
+    finally:
+        trabalho.chmod(0o700)
 
 
 def test_comando_carrega_o_modelo_antes_de_tocar_na_fila(cfg, gguf_falso, monkeypatch):
@@ -844,6 +923,11 @@ def test_comando_em_watch_repete_e_espera_o_intervalo(cfg, gguf_falso, monkeypat
 
 
 # --- ajudantes ---
+
+def _erros_com_traceback(caplog):
+    """Registros de nível ERROR com `exc_info`. `log.exception` produz isto; `log.debug`, não."""
+    return [r for r in caplog.records if r.levelno == logging.ERROR and r.exc_info]
+
 
 def _id_da_fila(cli, url):
     return cli.table("import_queue").select("id").eq("url", url).single().execute().data["id"]

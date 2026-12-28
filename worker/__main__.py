@@ -9,9 +9,12 @@ O motivo é medido, nos dois casos. Sem a checagem do modelo, uma variável de a
 esquecida faria o worker baixar e transcrever cada vídeo (minutos de CPU por link) para só
 então chamar uma API sem saldo. Sem a checagem do diretório, `dir_trabalho` não gravável vira
 `OSError` por link — que é transitório, logo três tentativas — e a fila inteira termina
-`failed` em três passadas (90 s em `--watch`), com as 88 receitas criadas e nenhum download
-jamais tentado. Nos dois casos ela abriria o site com 88 receitas dizendo "não consegui
-extrair", e nos dois casos nada havia de errado com os links.
+`failed` em três passadas (pouco mais de um minuto em `--watch`), com as 88 receitas criadas e
+nenhum download jamais tentado. Nos dois casos ela abriria o site com 88 receitas dizendo "não
+consegui extrair", e nos dois casos nada havia de errado com os links.
+
+A checagem do diretório se repete a cada passada, não só na partida: sob `--watch` ele pode
+deixar de ser gravável depois de o worker já estar de pé.
 """
 import argparse
 import logging
@@ -55,13 +58,22 @@ def verificar_dir_trabalho(cfg: Config) -> None:
     Não basta `mkdir(exist_ok=True)`: num diretório que já existe e não é gravável o `mkdir`
     passa liso e a falha reaparece por link, que é exatamente o que esta checagem existe para
     impedir. Então a prova é escrever: um arquivo sonda, criado e apagado.
+
+    O que ela NÃO prova: que há espaço para o lote. A sonda tem 2 bytes, e cada vídeo baixa
+    uns 5 MB. Disco que enche no meio da passada ainda gasta tentativa da linha da vez — é o
+    custo que o ruling do R3 aceitou por escrito, e o conserto de verdade é o disjuntor, que
+    está registrado como dívida.
     """
     caminho = Path(cfg.dir_trabalho)
     try:
         caminho.mkdir(parents=True, exist_ok=True)
         sonda = caminho / ".escrita-ok"
         sonda.write_bytes(b"ok")
-        sonda.unlink()
+        # `missing_ok`: com um segundo worker (que o contrato não tem, mas a docstring de
+        # `db.devolver_abandonadas` prevê que alguém vá pôr), a sonda do outro já pode ter
+        # sumido — e `FileNotFoundError` É `OSError`, então sem isto o worker sairia com 2
+        # dizendo "confira a permissão" num diretório perfeitamente gravável.
+        sonda.unlink(missing_ok=True)
     except OSError as erro:
         raise ErroDeConfiguracao(
             f"não consigo escrever no diretório de trabalho {caminho} "
@@ -137,6 +149,11 @@ def principal(argv=None, *, dormir=time.sleep) -> int:
     cli = db.cliente(cfg)
     try:
         while True:
+            # A cada passada, não só na partida: sob `--watch` o diretório pode deixar de ser
+            # gravável DEPOIS (disco enchendo, permissão mudada), e aí o defeito volta inteiro
+            # — `OSError` por link, transitório, fila inteira em `failed`. São três syscalls
+            # contra um lote de mais de uma hora.
+            verificar_dir_trabalho(cfg)
             processadas, falhadas = pipeline.drenar_uma_vez(cli, cfg, cliente=cliente)
             if not args.watch:
                 # Numa passada avulsa com a fila vazia o log não diria nada, e ficar sem
@@ -144,6 +161,11 @@ def principal(argv=None, *, dormir=time.sleep) -> int:
                 print(f"worker: {processadas} processada(s), {falhadas} falhada(s)")
                 return 0
             dormir(cfg.intervalo_s)
+    except ErroDeConfiguracao as erro:
+        # Pré-condição que caiu no meio do `--watch`: sai com 2 do mesmo jeito, que é o que o
+        # `RestartPreventExitStatus=2` do serviço systemd já trata.
+        print(f"worker: {erro}", file=sys.stderr)
+        return 2
     except KeyboardInterrupt:
         # Ctrl-C no meio da espera é como se sai do --watch, não um erro.
         print("worker: encerrado", file=sys.stderr)
