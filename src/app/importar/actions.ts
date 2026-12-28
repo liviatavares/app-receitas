@@ -55,3 +55,24 @@ export async function retentar(id: string): Promise<void> {
     .eq("status", "failed");
   if (error) throw new Error(`Não consegui retentar: ${error.message}`);
 }
+
+/**
+ * O mesmo, para todas as falhadas de uma vez; devolve quantas voltaram.
+ *
+ * Existe porque o caminho de volta de uma noite ruim era escrever SQL no Supabase Studio.
+ * Bloqueio de IP ativo na noite da carga torna cada link `failed` na primeira tentativa, e aí
+ * recolar os 88 não adianta: `enfileirar` descarta link que já tem linha em `import_queue` **ou**
+ * receita em `recipes`, e a falha permanente criou as duas. Sobrava um `<form>` por linha: 88
+ * cliques. A dívida não é "falhar depressa", é "não ter como voltar".
+ *
+ * Mesmo guarda de `retentar`, só sem o `.eq("id", ...)`: `processing` e `done` não são tocados.
+ */
+export async function retentarTodas(): Promise<number> {
+  const { data, error } = await getDb()
+    .from("import_queue")
+    .update({ status: "pending", error: null })
+    .eq("status", "failed")
+    .select("id");
+  if (error) throw new Error(`Não consegui retentar as falhadas: ${error.message}`);
+  return (data ?? []).length;
+}

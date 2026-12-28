@@ -393,20 +393,21 @@ receita quebrada: o erro de cada linha, na tela de importar, vai dizer
 isso nesta máquina (22/12 e 27/12). Não há o que consertar no worker — é
 esperar, ou trocar de rede, e então mandar de novo.
 
-**E mandar de novo hoje é um botão por linha.** *Tentar de novo* é um `<form>`
-por linha da fila, então 88 falhadas são 88 cliques; colar os links outra vez
-**não** resolve, porque a tela não enfileira link que já tem receita (e a falha
-permanente cria a receita, de propósito, para você poder colar a transcrição).
-Dá para devolver tudo de uma vez pelo Studio:
+**E mandar de novo é um botão.** Com mais de uma linha falhada a tela mostra
+*Tentar de novo todas as N que falharam*, que devolve todas para pendente de uma
+vez. Colar os links outra vez **não** resolve, porque a tela não enfileira link
+que já tem receita (e a falha permanente cria a receita, de propósito, para você
+poder colar a transcrição) — e *Tentar de novo* sozinho é um `<form>` por linha,
+ou seja 88 cliques.
+
+O botão de lote só mexe em `failed` (`processing` e `done` ficam onde estão) e
+limpa o `error` junto, que não é enfeite: a tela mostra `Erro: ...` sem olhar o
+status, então sem isso as 88 voltariam a pendentes ainda exibindo o erro antigo.
+O mesmo, pelo Studio, se um dia a tela estiver fora do ar:
 
 ```sql
 update import_queue set status = 'pending', error = null where status = 'failed';
 ```
-
-O `error = null` não é enfeite: a tela mostra `Erro: ...` sem olhar o status,
-então sem ele as 88 voltam a pendentes ainda exibindo o erro antigo (é o que o
-botão faz, e é por isso que ele limpa). Um botão "tentar todas as falhadas" está
-anotado como trabalho pendente no app.
 
 (Quem for mexer nisso: `recipes` é o **segundo** guarda da recolagem. O primeiro
 é a própria linha falhada, que continua em `import_queue`, e atrás dos dois há a
