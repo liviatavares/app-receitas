@@ -1,4 +1,6 @@
 import { getDb } from "@/lib/supabase/db";
+import { limpar } from "@/lib/adicionar";
+import { resolveIngredient } from "@/lib/ingredients";
 
 /**
  * O que a fusão descartou. Existe porque descarte silencioso é pior que recusa: renomear para um
@@ -27,4 +29,76 @@ export async function fundirIngrediente(antigo: string, sobrevivente: string): P
   const { data, error } = await getDb().rpc("fundir_ingrediente", { antigo, sobrevivente });
   if (error) throw new Error(`fundir_ingrediente: ${error.message}`);
   return data as Descartado;
+}
+
+export type ResultadoRenomear =
+  | { tipo: "sem_mudanca" }
+  | { tipo: "renomeado"; nome: string }
+  | { tipo: "fundido"; nome: string; descartado: Descartado };
+
+/**
+ * Renomeia `ingredientId`, e FUNDE quando o nome novo já pertence a outro ingrediente — por
+ * canônico ou por apelido, que é a ordem em que `resolve_ingredient` resolve. Na fusão sobrevive o
+ * ingrediente do NOME NOVO, e nenhum `canonical_name` muda: é por isso que a regra da carne não
+ * dispara ali, e tirar da no-list continua definitivo.
+ *
+ * Aqui NÃO há "você quis dizer…?", ao contrário de `adicionarPorNome`. Lá o texto aproximado pode
+ * ser uma coisa que já existe e que ela está prestes a duplicar; aqui ela está corrigindo um nome
+ * que já escolheu, e perguntar a cada parecido tornaria a correção impossível — "tomate" vira
+ * "tomate italiano" e o parecido é o próprio nome que ela está trocando.
+ */
+export async function renomearIngrediente(
+  ingredientId: string,
+  nomeNovo: string,
+): Promise<ResultadoRenomear> {
+  const nome = limpar(nomeNovo).toLowerCase();
+  const achados = await resolveIngredient(nome);
+  const dono = achados.length === 1 && achados[0].similarity === 1 ? achados[0] : null;
+
+  if (dono?.ingredient_id === ingredientId) return { tipo: "sem_mudanca" };
+  if (dono) {
+    const descartado = await fundirIngrediente(ingredientId, dono.ingredient_id);
+    return { tipo: "fundido", nome: dono.canonical_name, descartado };
+  }
+
+  // Nem zero linhas nem candidatos aproximados são colisão: o índice único é sobre a forma
+  // normalizada EXATA, então um nome só parecido grava sem conflito.
+  const { error } = await getDb()
+    .from("ingredients").update({ canonical_name: nome }).eq("id", ingredientId);
+  if (error) throw new Error(`renomearIngrediente: ${error.message}`);
+  return { tipo: "renomeado", nome };
+}
+
+const CAMPO: Record<string, string> = {
+  raw_text: "o texto",
+  quantity: "a quantidade",
+  unit: "a unidade",
+};
+
+/** "o texto, a quantidade e a unidade" — vírgula entre todos, "e" antes do último. */
+function enumerar(partes: string[]): string {
+  if (partes.length <= 1) return partes.join("");
+  return `${partes.slice(0, -1).join(", ")} e ${partes[partes.length - 1]}`;
+}
+
+/** A frase que a tela mostra depois de renomear. Diz o que se perdeu, porque descarte silencioso
+ *  é pior que recusa: ela precisa poder desfazer à mão o que a fusão jogou fora. */
+export function mensagemDeRenomear(r: ResultadoRenomear): string {
+  if (r.tipo === "sem_mudanca") return "Esse já é o nome.";
+  if (r.tipo === "renomeado") return `Agora é "${r.nome}", em todo o app.`;
+
+  const d = r.descartado;
+  const perdas: string[] = [];
+  if (d.anotacao !== null) perdas.push(`a anotação da despensa ("${d.anotacao}")`);
+  for (const receita of d.receitas) {
+    const campos = receita.campos.map((c) => CAMPO[c] ?? c);
+    perdas.push(campos.length === 0
+      ? `em "${receita.titulo}", uma linha repetida`
+      : `em "${receita.titulo}", ${enumerar(campos)} da linha repetida`);
+  }
+  if (d.no_list) perdas.push("a marcação da no-list do nome antigo");
+  if (d.basico) perdas.push("a marcação de básico presumido do nome antigo");
+
+  if (perdas.length === 0) return `Juntei com "${r.nome}". Nada se perdeu.`;
+  return `Juntei com "${r.nome}". Descartei: ${perdas.join("; ")}.`;
 }

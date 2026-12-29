@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import { getDb } from "@/lib/supabase/db";
+import { idDe, seedCenario, withDb } from "./helpers/db";
+import { EMAIL_PERMITIDO, comAllowlist, sessaoDe } from "./helpers/sessao";
+import { mensagemDeRenomear, renomearIngrediente } from "@/lib/renomear";
+
+const nomeDe = async (id: string) => {
+  const { data } = await getDb().from("ingredients").select("canonical_name").eq("id", id).single();
+  return (data as { canonical_name: string }).canonical_name;
+};
+
+describe("renomear ingrediente", () => {
+  it("nome livre: renomeia, em minúsculas, e vale em todo lugar", () =>
+    withDb(async () => {
+      await seedCenario();
+      const id = await idDe("tomate");
+      expect(await renomearIngrediente(id, "  Tomate Italiano ")).toEqual(
+        { tipo: "renomeado", nome: "tomate italiano" });
+      expect(await nomeDe(id)).toBe("tomate italiano");
+    }));
+
+  it("nome que já existe: funde, e o ingrediente que sobrevive é o do nome novo", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      await db.from("ingredients").insert({ canonical_name: "grão de bico" });
+      const velho = await idDe("grão-de-bico");
+      const novo = await idDe("grão de bico");
+      const r = await renomearIngrediente(velho, "grão de bico");
+      expect(r.tipo).toBe("fundido");
+      expect(await nomeDe(novo)).toBe("grão de bico");
+      const { count } = await db.from("ingredients")
+        .select("*", { count: "exact", head: true }).eq("id", velho);
+      expect(count).toBe(0);
+    }));
+
+  // A colisão é pela forma normalizada: caixa, acento e plural.
+  it("colisão por forma normalizada também funde: 'Azeites' colide com 'azeite'", () =>
+    withDb(async () => {
+      await seedCenario();
+      const id = await idDe("tomate");
+      expect((await renomearIngrediente(id, "Azeites")).tipo).toBe("fundido");
+    }));
+
+  // Review Focus 2: sem isto nasce um canônico que eclipsa o apelido sem erro nenhum.
+  it("nome que hoje é apelido de outro ingrediente funde com o dono do apelido", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const dono = await idDe("leite de coco");
+      await db.from("ingredient_aliases").insert({ ingredient_id: dono, alias: "leite cco" });
+      const outro = await idDe("tomate");
+      const r = await renomearIngrediente(outro, "leite cco");
+      expect(r).toMatchObject({ tipo: "fundido", nome: "leite de coco" });
+      const { count } = await db.from("ingredients")
+        .select("*", { count: "exact", head: true }).eq("canonical_name", "leite cco");
+      expect(count).toBe(0);
+    }));
+
+  it("renomear para o próprio nome não muda nada e não funde", () =>
+    withDb(async () => {
+      await seedCenario();
+      const id = await idDe("tomate");
+      expect(await renomearIngrediente(id, "Tomate")).toEqual({ tipo: "sem_mudanca" });
+      expect(await nomeDe(id)).toBe("tomate");
+    }));
+
+  it("renomear para um apelido do próprio ingrediente não muda nada", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const id = await idDe("tomate");
+      await db.from("ingredient_aliases").insert({ ingredient_id: id, alias: "tomatinho" });
+      expect(await renomearIngrediente(id, "tomatinho")).toEqual({ tipo: "sem_mudanca" });
+      expect(await nomeDe(id)).toBe("tomate");
+    }));
+
+  // Review Focus 1.
+  it("nome vazio é recusado, e nada é escrito", () =>
+    withDb(async () => {
+      await seedCenario();
+      const id = await idDe("tomate");
+      await expect(renomearIngrediente(id, "   ")).rejects.toThrow();
+      expect(await nomeDe(id)).toBe("tomate");
+    }));
+
+  // Nome só parecido NÃO é colisão: o índice único é sobre a forma normalizada exata.
+  it("nome só parecido renomeia, sem perguntar nada", () =>
+    withDb(async () => {
+      await seedCenario();
+      const id = await idDe("tomate");
+      expect((await renomearIngrediente(id, "leite de vaca")).tipo).toBe("renomeado");
+    }));
+});
+
+describe("a carne no renomear", () => {
+  const comSessao = (fn: (db: Awaited<ReturnType<typeof sessaoDe>>) => Promise<void>) => async () =>
+    withDb(async () => comAllowlist(EMAIL_PERMITIDO, async () => fn(await sessaoDe(EMAIL_PERMITIDO))));
+
+  const naNoList = async (db: Awaited<ReturnType<typeof sessaoDe>>, id: string) => {
+    const { count } = await db.from("no_list").select("*", { count: "exact", head: true }).eq("ingredient_id", id);
+    return count ?? 0;
+  };
+
+  it("renomear para um nome de carne põe na no-list, pela porta da tela", comSessao(async (db) => {
+    const { data } = await db.from("ingredients").insert({ canonical_name: "proteína de soja" }).select("id").single();
+    expect(await naNoList(db, data!.id)).toBe(0);
+    await db.from("ingredients").update({ canonical_name: "carne moída" }).eq("id", data!.id);
+    expect(await naNoList(db, data!.id)).toBe(1);
+  }));
+
+  // A escolha dela: tirar da no-list é definitivo. O nome antigo já casava, então
+  // renomear dentro da lista não pode ressuscitar a marcação que ela tirou.
+  it("se o nome antigo já casava, renomear não traz a marcação de volta", comSessao(async (db) => {
+    const { data } = await db.from("ingredients").insert({ canonical_name: "bacon" }).select("id").single();
+    expect(await naNoList(db, data!.id)).toBe(1);
+    await db.from("no_list").delete().eq("ingredient_id", data!.id);
+    await db.from("ingredients").update({ canonical_name: "bacons" }).eq("id", data!.id);
+    expect(await naNoList(db, data!.id)).toBe(0);
+  }));
+
+  it("fundir não dispara a regra: o nome que ela tirou da no-list continua fora", comSessao(async (db) => {
+    const { data: carne } = await db.from("ingredients").insert({ canonical_name: "frango" }).select("id").single();
+    await db.from("no_list").delete().eq("ingredient_id", carne!.id);
+    const { data: outro } = await db.from("ingredients").insert({ canonical_name: "tofu" }).select("id").single();
+    const r = await renomearIngrediente(outro!.id, "frango");
+    expect(r.tipo).toBe("fundido");
+    expect(await naNoList(db, carne!.id)).toBe(0);
+  }));
+});
+
+describe("mensagemDeRenomear", () => {
+  const vazio = { receitas: [], anotacao: null, no_list: false, basico: false };
+
+  it("renomeado", () =>
+    expect(mensagemDeRenomear({ tipo: "renomeado", nome: "farinha de trigo" }))
+      .toBe('Agora é "farinha de trigo", em todo o app.'));
+
+  it("sem mudança", () =>
+    expect(mensagemDeRenomear({ tipo: "sem_mudanca" })).toBe("Esse já é o nome."));
+
+  it("fundido sem perda", () =>
+    expect(mensagemDeRenomear({ tipo: "fundido", nome: "azeite", descartado: vazio }))
+      .toBe('Juntei com "azeite". Nada se perdeu.'));
+
+  it("fundido com perda lista o que foi descartado", () =>
+    expect(mensagemDeRenomear({
+      tipo: "fundido", nome: "azeite",
+      descartado: { receitas: [{ titulo: "Falafel", campos: ["raw_text", "quantity"] }],
+        anotacao: "meio pacote", no_list: true, basico: false },
+    })).toBe(
+      'Juntei com "azeite". Descartei: a anotação da despensa ("meio pacote"); ' +
+      'em "Falafel", o texto e a quantidade da linha repetida; a marcação da no-list do nome antigo.'));
+});

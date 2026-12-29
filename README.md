@@ -109,8 +109,36 @@ Substring tem o mesmo defeito, porque "carne de caju" contém "carne". Deixar um
 nome escapar custa dois cliques; marcar prato vegetariano como carne faz o app
 mentir sobre a comida dela.
 
-Tirar um nome da no-list é **definitivo**: o trigger é só de `insert`, então o
-que ela tirou não volta sozinho.
+Tirar um nome da no-list é **definitivo**, e continua sendo depois que
+renomear passou a disparar a regra (`0014`): o trigger de update só age quando o
+nome **antigo** não casava com a lista. `proteína de soja` → `carne moída` entra
+na no-list; `bacon` → `bacons` não ressuscita a marcação que ela tirou, porque
+quem distingue "ela tirou" de "nunca entrou" é o nome antigo, não a ausência da
+linha.
+
+### Renomear vale em todo o app, e funde quando o nome já existe
+
+O nome do ingrediente é um só, em todo lugar: renomear na despensa muda também
+nas receitas, na no-list e nos presumidos. Não há cópia para desencontrar.
+
+Salvar um nome que **já pertence a outro ingrediente** não dá erro: **funde** os
+dois numa coisa só. Vale para o nome canônico e para apelido — `resolve_ingredient`
+resolve nessa ordem —, e a colisão é pela forma normalizada, então `Azeites`
+colide com `azeite`. Nome só **parecido** não é colisão e renomeia direto: aqui
+não há "você quis dizer…?", porque ela está corrigindo um nome que já escolheu, e
+perguntar a cada parecido tornaria a correção impossível.
+
+Fundir sempre perde alguma coisa, e a tela **diz o quê** — descarte silencioso é
+pior que recusa. Quando a mesma receita tem as duas linhas, sobrevive a linha
+curada à mão (`manual`) e ela sobrevive **inteira**: misturar campos das duas
+inventaria uma linha que ninguém escreveu. A marcação de no-list e de básico
+presumido do nome antigo **não** é carregada junto, de propósito — carregar
+marcaria prato vegetariano como carne, e em `assumed_basics` tiraria o
+ingrediente da conta de faltantes de todas as receitas.
+
+Na fusão **sobrevive o ingrediente do nome novo**, e nenhum `canonical_name`
+muda. É por isso que a regra da carne não dispara ali: o nome que ela tirou da
+no-list continua fora.
 
 ---
 
