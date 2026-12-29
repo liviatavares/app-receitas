@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/supabase/db";
+import Icone, { type NomeDeIcone } from "@/components/Icone";
 import { enfileirar, retentar, retentarTodas } from "./actions";
 import { estadoDoWorker, ligarWorker, desligarWorker } from "@/lib/servico-worker";
 import { contarFila } from "@/lib/fila";
@@ -53,6 +54,15 @@ async function desligar() {
   await mudarServico(desligarWorker);
 }
 
+/** O selo do worker. Cada estado tem ícone, palavra e cor — nunca só cor. */
+const SELO_WORKER: Record<string, { icone: NomeDeIcone; texto: string; classe: string }> = {
+  rodando: { icone: "rodando", texto: "Ligado", classe: "pronta" },
+  parado: { icone: "desligado", texto: "Desligado", classe: "falta" },
+  falhou: { icone: "erro", texto: "Falhou", classe: "falta2" },
+  "nao-instalado": { icone: "erro", texto: "Não instalado", classe: "falta" },
+  indisponivel: { icone: "erro", texto: "Indisponível", classe: "falta" },
+};
+
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
 type Linha = { id: string; url: string; status: string; error: string | null };
@@ -102,20 +112,33 @@ export default async function Importar({ searchParams }: { searchParams: Promise
   const teveLote = p.enf !== undefined && p.rep !== undefined;
 
   return (
-    <main>
-      <h1>Importar</h1>
-      <form action={colar}>
+    <main data-pagina="importar">
+      <header className="faixa">
+        <h1>Importar</h1>
+        <p>Cole os links, ligue o worker, e as receitas aparecem na home sozinhas.</p>
+      </header>
+
+      <ol className="passos-importar">
+        <li>Cole os links, um por linha.</li>
+        <li>Deixe o worker ligado — ele baixa e lê cada vídeo.</li>
+        <li>A receita entra no catálogo e no ranking da despensa.</li>
+      </ol>
+
+      <section className="painel">
+        <h2>Cole os links</h2>
+        <form action={colar}>
         <textarea
           name="links"
           rows={16}
           required
           placeholder="Cole aqui os links do TikTok e do Instagram, um por linha"
         />
-        <button type="submit">Enfileirar</button>
-      </form>
+          <button type="submit">Enfileirar</button>
+        </form>
+      </section>
 
       {teveLote && (
-        <p role="status">
+        <p role="status" className="aviso">
           {plural(Number(p.enf), "enfileirado", "enfileirados")}, {plural(Number(p.rep), "repetido", "repetidos")},{" "}
           {plural(ignorados.length, "ignorado", "ignorados")}
         </p>
@@ -136,8 +159,14 @@ export default async function Importar({ searchParams }: { searchParams: Promise
         </p>
       )}
 
-      <section>
-        <h2>O worker</h2>
+      <section className="painel">
+        <h2>
+          O worker{" "}
+          <span className={`selo estado-worker ${SELO_WORKER[servico.estado]?.classe ?? ""}`}>
+            <Icone nome={SELO_WORKER[servico.estado]?.icone ?? "erro"} />{" "}
+            {SELO_WORKER[servico.estado]?.texto ?? servico.estado}
+          </span>
+        </h2>
         {p.svc && <p role="alert">Não deu para mudar o serviço: {p.svc}</p>}
         {servico.estado === "rodando" && (
           <>
@@ -208,7 +237,7 @@ export default async function Importar({ searchParams }: { searchParams: Promise
       </section>
 
       <h2>Fila</h2>
-      {fila.length === 0 && <p>A fila está vazia.</p>}
+      {fila.length === 0 && <p className="vazio">A fila está vazia.</p>}
       <Grupo titulo="Pendentes" linhas={pendentes} />
       <Grupo titulo="Processando" linhas={de("processing")} />
       {de("failed").length > 1 && (

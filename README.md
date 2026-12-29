@@ -770,7 +770,9 @@ Decisões que economizam perguntas:
 | Básicos presumidos são uma lista nominal, não uma categoria | Sal, azeite, alho e cebola o sistema assume. Za'atar, cúrcuma e missô não — e eles caem fora automaticamente, sem exceção cadastrada. |
 | O worker não usa os cookies da minha conta | Baixar com sessão logada traz risco de restrição na conta. Baixa o que é público; o resto entra por legenda colada à mão. |
 | Correção manual nunca é sobrescrita | Cada ingrediente e cada etiqueta guarda se veio do LLM (`auto`) ou de mim (`manual`). Uma re-extração não apaga o que eu corrigi. |
-| Sem esmero visual | Decisão explícita. Funcional e legível basta. |
+| O visual vem de um guia, não de gosto do dia | As cores, os espaços, os raios e a escala tipográfica saem do guia de estilos no Figma e viram variáveis em `src/app/tokens.css`. Nenhuma cor literal entra em `globals.css`: o que não está no guia não entra na tela. |
+| Contraste é teste, não conferência a olho | `tests/contraste.test.ts` lê os tokens dos dois temas e calcula o contraste de 17 pares (texto sobre fundo, selo sobre selo, tinta sobre a cor da página). Mudar uma cor e quebrar a legibilidade falha a passada. |
+| Cor nunca aparece sozinha | Todo selo de situação tem ícone e texto além da cor — na home, na receita e no estado do worker. É o que mantém a tela legível para quem não distingue verde de vermelho. |
 
 ### Fora do escopo, de propósito
 

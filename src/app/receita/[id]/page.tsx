@@ -3,6 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/supabase/db";
 import { avisosDaReceita } from "@/lib/avisos";
+import type { Linha } from "@/lib/ranking";
+import Icone from "@/components/Icone";
 import { passosDoPreparo } from "@/lib/passos";
 import RenomearIngrediente from "@/components/RenomearIngrediente";
 import { mensagemDeRenomear, renomearIngrediente } from "@/lib/renomear";
@@ -45,7 +47,7 @@ export default async function Receita(
   if (error) throw new Error(`receita: ${error.message}`);
   if (!receita) notFound();
 
-  const [itens, todas, ligadas, ingredientes, avisos] = await Promise.all([
+  const [itens, todas, ligadas, ingredientes, avisos, dist] = await Promise.all([
     db.from("recipe_ingredients")
       .select("ingredient_id, raw_text, quantity, unit, optional, ingredients(canonical_name)")
       .eq("recipe_id", id),
@@ -53,8 +55,14 @@ export default async function Receita(
     db.from("recipe_tags").select("tag_id").eq("recipe_id", id),
     db.from("ingredients").select("canonical_name").order("canonical_name"),
     avisosDaReceita(id),
+    db.rpc("recipe_distances"),
   ]);
-  for (const r of [itens, todas, ligadas, ingredientes]) if (r.error) throw new Error(`receita: ${r.error.message}`);
+  for (const r of [itens, todas, ligadas, ingredientes, dist]) if (r.error) throw new Error(`receita: ${r.error.message}`);
+
+  // Quem falta vem da MESMA função que alimenta a home: se a receita calculasse por conta
+  // própria, o cartão poderia dizer "falta leite" e a receita dizer que você tem.
+  const linha = ((dist.data ?? []) as Linha[]).find((r) => r.recipe_id === id);
+  const faltantes = new Set(linha?.missing_names ?? []);
 
   const lista = ((itens.data ?? []) as unknown as Ingrediente[]).sort((a, b) =>
     a.ingredients.canonical_name.localeCompare(b.ingredients.canonical_name, "pt-BR"),
@@ -167,20 +175,139 @@ export default async function Receita(
   const passos = passosDoPreparo(receita.instructions);
 
   return (
-    <main>
-      <p><Link href="/">← Receitas</Link></p>
-      <h1>{receita.title}</h1>
-      {aviso && <p role="status">{aviso}</p>}
+    <main data-pagina="receitas">
+      <header className="faixa">
+        <p className="volta">
+          <Link href="/">
+            <Icone nome="voltar" /> Receitas
+          </Link>
+        </p>
+        <h1>{receita.title}</h1>
+        {/* O selo da faixa diz o mesmo que o cartão da home dizia — ela chegou aqui por ele. */}
+        {linha &&
+          (linha.missing_count === 0 ? (
+            <p className="selo pronta">
+              <Icone nome="confirma" /> Você tem tudo
+            </p>
+          ) : (
+            <p className={`selo ${linha.missing_count === 1 ? "falta" : "falta2"}`}>
+              <Icone nome="falta" /> Falta: {linha.missing_names.join(", ")}
+            </p>
+          ))}
+        {/* Prova de origem de todo campo extraído: fica sempre visível. */}
+        <p>
+          <a
+            className="acao-texto"
+            href={receita.source_url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Ver vídeo original
+          </a>
+        </p>
+      </header>
+      {aviso && (
+        <p role="status" className="aviso">
+          {aviso}
+        </p>
+      )}
 
-      {/* Prova de origem de todo campo extraído: fica sempre visível. */}
-      <p>
-        <a href={receita.source_url} target="_blank" rel="noopener noreferrer">Ver vídeo original</a>
-      </p>
+      {receita.status === "incomplete" && (
+        <p role="status" className="selo falta">
+          <Icone nome="falta" /> faltam quantidades — ver vídeo
+        </p>
+      )}
+      {receita.status === "pending" && (
+        <p role="status" className="selo">
+          <Icone nome="rodando" /> Na fila de extração.
+        </p>
+      )}
+      {avisos.length > 0 && (
+        <p className="selo nolist">
+          <Icone nome="nolist" /> {avisos.join(", ")}
+        </p>
+      )}
 
-      {receita.status === "incomplete" && <p role="status">⚠ faltam quantidades — ver vídeo</p>}
-      {receita.status === "pending" && <p role="status">Na fila de extração.</p>}
-      {avisos.length > 0 && <p>⚠ {avisos.join(", ")}</p>}
+      <div className="receita-corpo">
+        <div className="coluna">
 
+      <section>
+        <h2>
+          Ingredientes <span className="contagem">{lista.length}</span>
+        </h2>
+        <small>
+          Corrigir um nome aqui vale em todo o app. Se o nome novo já existir, as duas viram uma.
+        </small>
+        {lista.length === 0 && (
+          <p className="vazio">Nenhum ingrediente. O worker ainda não leu este vídeo.</p>
+        )}
+        <ul>
+          {lista.map((i) => {
+            const nome = i.ingredients.canonical_name;
+            return (
+              <li key={i.ingredient_id} className="ingrediente">
+                {/* Só quando a receita ENTRA no ranking: fora dele `faltantes` é vazio, e um
+                    "Você tem" em cima de receita não extraída seria mentira, não ausência. */}
+                {linha &&
+                  (faltantes.has(nome) ? (
+                    <p className="selo falta">
+                      <Icone nome="falta" /> Falta em casa
+                    </p>
+                  ) : (
+                    <p className="selo pronta">
+                      <Icone nome="confirma" /> Você tem
+                    </p>
+                  ))}
+                <form action={salvar}>
+                  <input type="hidden" name="ingredient_id" value={i.ingredient_id} />
+                  <input
+                    name="raw_text"
+                    defaultValue={i.raw_text ?? ""}
+                    placeholder={i.ingredients.canonical_name}
+                    aria-label={`Texto de ${i.ingredients.canonical_name}`}
+                  />
+                  <input
+                    name="quantity"
+                    defaultValue={i.quantity ?? ""}
+                    inputMode="decimal"
+                    placeholder="qtd"
+                    aria-label={`Quantidade de ${i.ingredients.canonical_name}`}
+                    className="curto"
+                  />
+                  <input
+                    name="unit"
+                    defaultValue={i.unit ?? ""}
+                    placeholder="unid."
+                    aria-label={`Unidade de ${i.ingredients.canonical_name}`}
+                    className="curto"
+                  />
+                  <label>
+                    <input type="checkbox" name="optional" defaultChecked={i.optional} /> opcional
+                  </label>
+                  <button type="submit">Salvar</button>
+                </form>
+                <form action={remover}>
+                  <input type="hidden" name="ingredient_id" value={i.ingredient_id} />
+                  <button type="submit" aria-label={`Remover ${i.ingredients.canonical_name}`}>Remover</button>
+                </form>
+                {/* Formulario SEPARADO do de campos, de proposito: fundir troca o ingredient_id da
+                    linha, e um submit so deixaria ambiguo em qual linha os campos deveriam cair. */}
+                <RenomearIngrediente
+                  id={i.ingredient_id}
+                  nome={i.ingredients.canonical_name}
+                  acao={renomear}
+                />
+              </li>
+            );
+          })}
+        </ul>
+        <h3>Adicionar ingrediente</h3>
+        <SeletorIngrediente acoes={acoes} sugestoes={(ingredientes.data ?? []).map((i) => i.canonical_name as string)} />
+      </section>
+
+        </div>
+
+        <div className="coluna">
       {/* Volta a existir agora que ela mostra algo que o textarea nao mostra: os passos
           numerados. Em Task 2 eu a tinha tirado porque era o mesmo texto duas vezes. Fica ANTES do
           formulario: ler e o que se faz com a receita na cozinha, editar e o que se faz uma vez. */}
@@ -248,63 +375,6 @@ export default async function Receita(
       </section>
 
       <section>
-        <h2>Ingredientes ({lista.length})</h2>
-        <small>
-          Corrigir um nome aqui vale em todo o app. Se o nome novo já existir, as duas viram uma.
-        </small>
-        {lista.length === 0 && <p>Nenhum ingrediente.</p>}
-        <ul>
-          {lista.map((i) => {
-            return (
-              <li key={i.ingredient_id}>
-                <form action={salvar}>
-                  <input type="hidden" name="ingredient_id" value={i.ingredient_id} />
-                  <input
-                    name="raw_text"
-                    defaultValue={i.raw_text ?? ""}
-                    placeholder={i.ingredients.canonical_name}
-                    aria-label={`Texto de ${i.ingredients.canonical_name}`}
-                  />
-                  <input
-                    name="quantity"
-                    defaultValue={i.quantity ?? ""}
-                    inputMode="decimal"
-                    placeholder="qtd"
-                    aria-label={`Quantidade de ${i.ingredients.canonical_name}`}
-                    className="curto"
-                  />
-                  <input
-                    name="unit"
-                    defaultValue={i.unit ?? ""}
-                    placeholder="unid."
-                    aria-label={`Unidade de ${i.ingredients.canonical_name}`}
-                    className="curto"
-                  />
-                  <label>
-                    <input type="checkbox" name="optional" defaultChecked={i.optional} /> opcional
-                  </label>
-                  <button type="submit">Salvar</button>
-                </form>
-                <form action={remover}>
-                  <input type="hidden" name="ingredient_id" value={i.ingredient_id} />
-                  <button type="submit" aria-label={`Remover ${i.ingredients.canonical_name}`}>Remover</button>
-                </form>
-                {/* Formulario SEPARADO do de campos, de proposito: fundir troca o ingredient_id da
-                    linha, e um submit so deixaria ambiguo em qual linha os campos deveriam cair. */}
-                <RenomearIngrediente
-                  id={i.ingredient_id}
-                  nome={i.ingredients.canonical_name}
-                  acao={renomear}
-                />
-              </li>
-            );
-          })}
-        </ul>
-        <h3>Adicionar ingrediente</h3>
-        <SeletorIngrediente acoes={acoes} sugestoes={(ingredientes.data ?? []).map((i) => i.canonical_name as string)} />
-      </section>
-
-      <section>
         <h2>Colar transcrição</h2>
         <p>
           <small>
@@ -317,6 +387,8 @@ export default async function Receita(
           <button type="submit">Enviar transcrição</button>
         </form>
       </section>
+        </div>
+      </div>
     </main>
   );
 }

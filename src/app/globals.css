@@ -877,3 +877,126 @@ li > form + form {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* ---- Receita ------------------------------------------------------------ */
+
+/* Duas colunas no computador: ingredientes à esquerda (é o que ela confere antes
+   de começar) e o preparo à direita (é o que ela lê enquanto cozinha). No
+   celular, uma só — ler receita de lado não existe. */
+.receita-corpo {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--espaco-24);
+  align-items: start;
+}
+@media (min-width: 1024px) {
+  .receita-corpo {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+.coluna {
+  min-width: 0;
+}
+.coluna > section:first-child > h2 {
+  margin-top: 0;
+}
+
+/* O "‹ Receitas" da faixa: alvo de toque inteiro, na tinta da própria faixa. */
+.volta {
+  margin: 0;
+}
+.volta a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espaco-8);
+  min-height: 40px;
+  color: var(--pagina-sobre);
+  font: var(--texto-rotulo);
+  text-decoration: none;
+}
+.volta a:hover,
+.volta a:focus-visible {
+  text-decoration: underline;
+}
+
+/* A faixa da receita carrega selo e link: eles ficam sobre o amarelo, então o
+   selo volta a ser uma pílula de superfície e o link herda a tinta da faixa. */
+.faixa .selo {
+  align-self: flex-start;
+}
+.faixa .acao-texto {
+  color: var(--pagina-sobre);
+}
+
+/* Linha de ingrediente: o selo vem PRIMEIRO, antes dos campos. O que ela quer
+   saber ao abrir a receita é o que falta comprar, não qual campo editar. */
+.ingrediente > .selo {
+  margin: 0 0 var(--espaco-8);
+}
+
+/* ---- Importar ---------------------------------------------------------- */
+
+/* A tira de três passos: o que acontece depois de colar. Sem ela, "Enfileirar"
+   não diz que ainda falta o worker rodar para a receita existir. */
+.passos-importar {
+  display: grid;
+  gap: var(--espaco-8);
+  counter-reset: passo;
+  padding: 0;
+  margin: 0 0 var(--espaco-24);
+  list-style: none;
+}
+@media (min-width: 720px) {
+  .passos-importar {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+.passos-importar li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--espaco-12);
+  padding: var(--espaco-12) var(--espaco-16);
+  background: var(--fundo-sutil);
+  border: 0;
+  border-radius: var(--raio-campo);
+  box-shadow: none;
+  font: var(--texto-apoio);
+  color: var(--texto-secundario);
+}
+.passos-importar li::before {
+  counter-increment: passo;
+  content: counter(passo);
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  background: var(--pagina);
+  border-radius: var(--raio-pilula);
+  font: var(--texto-rotulo);
+  color: var(--pagina-sobre);
+}
+
+/* O estado do worker vive no próprio h2, como pílula: lê-se "O worker — Ligado"
+   numa linha só, em vez de obrigar a descer até o parágrafo. */
+.estado-worker {
+  margin-left: var(--espaco-8);
+  font: var(--texto-rotulo);
+  vertical-align: middle;
+}
+
+/* ---- Login -------------------------------------------------------------- */
+
+main.login {
+  display: grid;
+  gap: var(--espaco-16);
+  padding: var(--espaco-24);
+  background: var(--fundo-superficie);
+  border: 1px solid var(--borda-padrao);
+  border-radius: var(--raio-cartao);
+  box-shadow: var(--sombra);
+}
+main.login h1 {
+  margin: 0;
+  font: var(--titulo-pagina);
+}

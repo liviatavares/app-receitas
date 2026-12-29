@@ -162,3 +162,41 @@ test("no computador as linhas da despensa ficam lado a lado, não numa coluna s�
   expect(Math.abs(primeira.y - segunda.y)).toBeLessThan(2);
   expect(segunda.x).toBeGreaterThan(primeira.x);
 });
+
+test("a receita abre em duas colunas no computador e uma no celular", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  await page.locator(".cartao a").first().click();
+  const colunas = page.locator(".receita-corpo > .coluna");
+  await expect(colunas).toHaveCount(2);
+  const esquerda = (await colunas.nth(0).boundingBox())!;
+  const direita = (await colunas.nth(1).boundingBox())!;
+  expect(direita.x).toBeGreaterThan(esquerda.x + esquerda.width - 1);
+  expect(Math.abs(esquerda.y - direita.y)).toBeLessThan(2);
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  const baixo = (await colunas.nth(1).boundingBox())!;
+  const cima = (await colunas.nth(0).boundingBox())!;
+  expect(baixo.y).toBeGreaterThan(cima.y + cima.height - 1);
+});
+
+test("na receita, o ingrediente que falta se distingue do que tem, com ícone e texto", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.locator(".grupo", { hasText: "Falta 1 coisa" }).locator(".cartao a").first().click();
+  const falta = page.locator(".ingrediente:has(.selo.falta)").first();
+  await expect(falta).toHaveCount(1);
+  await expect(falta.locator(".selo svg")).toHaveCount(1);
+  await expect(falta.locator(".selo")).toContainText(/falta/i);
+  // E o que ela TEM não fica igual ao que falta: o mesmo cartão traz o outro selo.
+  await expect(page.locator(".ingrediente .selo.pronta").first()).toContainText(/tem/i);
+});
+
+test("no importar, o estado do worker vem com ícone e texto, não só cor", async ({ page }) => {
+  await page.goto("/importar");
+  const estado = page.locator("main[data-pagina='importar'] .selo.estado-worker");
+  await expect(estado).toHaveCount(1);
+  await expect(estado.locator("svg")).toHaveCount(1);
+  await expect(estado).toContainText(/ligado|desligado|falhou|não instalado|indisponível/i);
+});
