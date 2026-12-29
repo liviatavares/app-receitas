@@ -82,6 +82,10 @@ const RECEITAS = [
 const DESPENSA: [string, string | null][] = [
   ["frango", "meio pacote"], ["arroz", "2 xícaras"], ["macarrão", null],
   ["ovo", "meia dúzia"], ["tomate", "3"], ["queijo", "um pedaço"],
+  // Na despensa para o app PROPOR o par `queijo mussarela` × `queijo`: proposta precisa de um
+  // lado que ela tem e outro que alguma receita pede. Sem isto a seção de Ajustes não tem nenhum
+  // cartão, e o botão "Resolve" — o caminho que ela usa de verdade — fica sem teste.
+  ["queijo mussarela", null],
 ];
 
 const INGREDIENTES = ["frango", "arroz", "leite de coco", "curry em pó", "tomate", "queijo",

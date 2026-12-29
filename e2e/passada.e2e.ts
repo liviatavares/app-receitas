@@ -212,6 +212,18 @@ test("ajustes: básicos presumidos e no-list", async ({ page }) => {
   const secao = page.locator("section").filter({
     has: page.getByRole("heading", { name: "O que resolve o quê", level: 2 }) });
   await expect(secao).toBeVisible();
+
+  // O caminho que ela usa: o cartão que o app propõe, e o botão Resolve. Vem antes do formulário
+  // à mão de propósito — é o clique que a tela oferece primeiro.
+  const cartao = secao.locator("li.proposta").filter({ hasText: "queijo mussarela" }).first();
+  await expect(cartao).toContainText("na sua cozinha, uma resolve a outra?");
+  await cartao.getByRole("button", { name: /^Resolve:/ }).click();
+  await expect(page.locator("main").getByRole("status")).toContainText("queijo mussarela");
+  const desfazer = secao.getByRole("button", { name: "Desfazer queijo mussarela" });
+  await expect(desfazer).toBeVisible();
+  await desfazer.click();
+  await expect(desfazer).toHaveCount(0);
+
   await secao.getByLabel("Ingrediente", { exact: true }).fill("queijo mussarela");
   await secao.getByLabel("Resolve quando a receita pede", { exact: true }).fill("queijo");
   await secao.getByRole("button", { name: "Ligar" }).click();
