@@ -629,19 +629,22 @@ precisa de prova neste projeto é SQL — a função de matching é a regra de
 negócio inteira, e um mock dela não provaria nada.
 
 ```bash
-npx supabase start      # uma vez por sessão
-npm run test:env        # gera .env.test com as chaves do stack local
+npm run db:test         # sobe a instalação de TESTE (uma vez por sessão)
+npm run test:env        # gera .env.test com as chaves dela
 npm test                # vitest, uma passada
 ```
 
 Depois de mexer em qualquer migration:
 
 ```bash
-npx supabase db reset   # derruba, recria e reaplica tudo, com o seed
+npx supabase db reset --workdir supabase-test   # recria o banco de TESTE
+npx supabase migration up --local               # aplica as novas no de uso
 ```
 
-Esquecer o `db reset` é a causa mais comum de teste que falha dizendo que
-uma tabela ou coluna não existe.
+Esquecer isso é a causa mais comum de teste que falha dizendo que uma tabela
+ou coluna não existe. Repare na diferença entre as duas linhas: `db reset`
+derruba e recria, e é seguro **só** no banco de teste; no banco de uso ele
+apagaria tudo, e lá se aplica migration com `migration up`.
 
 ### A passada de navegador
 
@@ -658,7 +661,8 @@ npx playwright install chromium   # uma vez, baixa o navegador (~130 MB)
 npm run test:navegador
 ```
 
-Ela sobe o `next dev` sozinha se não houver um de pé, e semeia o próprio
+Ela sobe **o próprio** `next dev`, na porta 3100 e apontado para o banco de
+teste — nunca reaproveita o da 3000, que é o seu, e semeia o próprio
 cenário (receitas, despensa, no-list e fila) em `e2e/cenario.ts`. Isso não é
 capricho: **o `npm test` limpa as tabelas a cada teste**, então qualquer dado
 posto à mão some na próxima rodada da suíte de integração. Por isso a passada
@@ -676,14 +680,32 @@ que veio do seed das migrations (os 9 básicos presumidos e as etiquetas).
 O contrato é só esse: cada teste começa de um estado conhecido. Os testes
 rodam em série, porque compartilham o mesmo banco.
 
-**O banco dos testes é o banco de uso.** `.env.test` e `.env.worker` apontam os dois para
-`127.0.0.1:54321`: o stack local é um só. Em 28/12/2026 isso custou dez links enfileirados e a
-despensa inteira — bastou um `npx vitest run`. Por isso a suíte agora grava, **uma vez por
-rodada, antes do primeiro teste**, uma cópia de tudo que a limpeza vai apagar
+**O banco dos testes não é mais o banco de uso.** Até 29/12/2026 era: `.env.test` e
+`.env.worker` apontavam os dois para `127.0.0.1:54321`, e o stack local era um só. Isso custou
+os links enfileirados e a despensa inteira **duas vezes** — bastou um `npx vitest run`. Agora há
+duas instalações do Supabase, lado a lado:
+
+| | de uso | de teste |
+|---|---|---|
+| configuração | `supabase/config.jsonc` | `supabase-test/supabase/config.jsonc` |
+| comandos | `npx supabase …` | `npx supabase … --workdir supabase-test` |
+| API / banco | 54321 / 54322 | 55321 / 55322 |
+| Studio / Mailpit | 54323 / 54324 | 55323 / 55324 |
+| link mágico volta para | porta 3000 | porta 3100 |
+| quem aponta para ela | `.env.local`, `.env.worker` | `.env.test` |
+
+As **migrations são as mesmas**: `supabase-test/supabase/migrations` é um symlink para
+`supabase/migrations`. Migration se escreve uma vez e se aplica duas; duas cópias divergiriam em
+silêncio. O mesmo vale para `seed.sql`.
+
+As duas juntas custam memória. A de teste sobe sob demanda (`npm run db:test`) e desce com
+`npm run db:test:stop`; se a máquina apertar, é ela que se desliga.
+
+A suíte ainda grava, **uma vez por rodada, antes do primeiro teste**, uma cópia de tudo que a limpeza vai apagar
 (`tests/helpers/salvaguarda.ts`, chamada de `tests/global-setup.ts`). O arquivo sai em
-`tests/.backup-banco/<data>.json`, fora do git, e o caminho aparece no começo da rodada. Isso
-**não** impede o apagamento: proteção que depende de alguém lembrar não protege. Torna o
-apagamento reversível.
+`tests/.backup-banco/<data>.json`, fora do git, e o caminho aparece no começo da rodada. Depois
+do corte ela copia o banco de teste, o que é inútil — e fica, porque é barata e porque o dia em
+que alguém reapontar `.env.test` por engano, aquela cópia é a última rede.
 
 `seedCenario()` monta o cenário de receitas que **todos** os testes do
 projeto usam — Nhoque de abóbora, Curry de grão-de-bico, Torta de palmito e

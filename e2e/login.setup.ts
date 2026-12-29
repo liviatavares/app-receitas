@@ -11,7 +11,7 @@ import { EMAIL, semear } from "./cenario";
 const MAILPIT = process.env.MAILPIT_URL ?? "http://127.0.0.1:54324";
 export const SESSAO = "e2e/.auth/sessao.json";
 
-setup("login por link mágico", async ({ page }) => {
+setup("login por link mágico", async ({ page, baseURL }) => {
   // A suíte de integração limpa o banco; o cenário é semeado aqui.
   await semear();
 
@@ -42,7 +42,7 @@ setup("login por link mágico", async ({ page }) => {
     .not.toBe("");
 
   await page.goto(link);
-  await expect(page).toHaveURL("http://localhost:3000/");
+  await expect(page).toHaveURL(`${baseURL}/`);
   await expect(page.getByRole("heading", { name: "Receitas", level: 1 })).toBeVisible();
 
   await page.context().storageState({ path: SESSAO });

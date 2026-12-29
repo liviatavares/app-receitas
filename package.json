@@ -9,6 +9,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:env": "bash scripts/gen-env-test.sh",
+    "db:test": "supabase start --workdir supabase-test",
+    "db:test:stop": "supabase stop --workdir supabase-test",
     "test:navegador": "playwright test"
   },
   "dependencies": {
