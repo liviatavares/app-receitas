@@ -80,3 +80,36 @@ test("no computador a barra fica no topo e o item ativo usa a cor da página", a
   expect(await ativo.evaluate((el) => getComputedStyle(el).backgroundColor))
     .toBe("rgb(168, 213, 162)");
 });
+
+test("os três grupos têm contagem, e o grupo vazio se explica em vez de ficar em branco", async ({ page }) => {
+  // Uma busca que não casa com nada esvazia os três de uma vez: é o jeito determinístico de
+  // ver o estado vazio sem depender do que está na despensa hoje.
+  await page.goto("/?q=zzznaoexisteestareceita");
+
+  for (const nome of ["Dá pra fazer agora", "Falta 1 coisa", "Falta 2 ou mais"]) {
+    const grupo = page.locator(".grupo", { hasText: nome });
+    await expect(grupo.locator(".contagem")).toHaveText("0");
+    await expect(grupo.locator(".vazio")).toContainText(/Nada por enquanto/);
+  }
+});
+
+test("o selo de status nunca é só cor: tem ícone e texto", async ({ page }) => {
+  await page.goto("/");
+  const selos = await page.locator("main .selo").all();
+  expect(selos.length).toBeGreaterThan(0);
+  for (const selo of selos) {
+    await expect(selo.locator("svg")).toHaveCount(1);
+    // textContent, não innerText: os selos do grupo recolhido existem na marcação mas não
+    // estão renderizados, e é a marcação que o guia exige ter ícone e texto.
+    expect(((await selo.textContent()) ?? "").trim().length).toBeGreaterThan(0);
+  }
+});
+
+test("a faixa e os cartões não estouram o celular de 320", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+  const faixa = (await page.locator(".faixa").boundingBox())!;
+  expect(faixa.x).toBeGreaterThanOrEqual(0);
+  expect(faixa.x + faixa.width).toBeLessThanOrEqual(321);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});

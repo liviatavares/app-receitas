@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Icone from "@/components/Icone";
 import { getDb } from "@/lib/supabase/db";
 import { avisosDeNomes } from "@/lib/avisos";
 import { agruparPorDistancia, filtrar, precisamDeVoce, type Linha } from "@/lib/ranking";
@@ -20,25 +21,64 @@ function motivo(r: Linha): string {
   return "sem ingredientes";
 }
 
-function Faixa({ linhas, mostrarFalta }: { linhas: Linha[]; mostrarFalta: boolean }) {
+/**
+ * O selo de situação. O guia é explícito: cor nunca aparece sozinha — sempre com ícone e texto.
+ * É o que mantém a tela legível para quem não distingue verde de vermelho.
+ */
+function Selo({ linha }: { linha: Linha }) {
+  if (linha.missing_count === 0) {
+    return <p className="selo pronta"><Icone nome="confirma" /> Você tem tudo</p>;
+  }
+  const classe = linha.missing_count === 1 ? "falta" : "falta2";
   return (
-    <ul>
-      {linhas.map((r) => {
-        const avisos = avisosDeNomes(r.no_list_hits);
-        return (
-        <li key={r.recipe_id}>
-          <Link href={`/receita/${r.recipe_id}`}><strong>{r.title}</strong></Link>
-          {r.status === "incomplete" && <small> (receita incompleta)</small>}
-          {r.tags.length > 0 && <div><small>{r.tags.join(", ")}</small></div>}
-          {mostrarFalta && r.missing_names.length > 0 && (
-            <div className="falta">falta: {r.missing_names.join(", ")}</div>
-          )}
-          {!mostrarFalta && r.missing_count === 0 && <div><small>✓ tudo</small></div>}
-          {avisos.length > 0 && <div><small>⚠ {avisos.join(", ")}</small></div>}
-        </li>
-        );
-      })}
-    </ul>
+    <p className={`selo ${classe}`}>
+      <Icone nome="falta" /> Falta: {linha.missing_names.join(", ")}
+    </p>
+  );
+}
+
+function Cartao({ linha }: { linha: Linha }) {
+  const avisos = avisosDeNomes(linha.no_list_hits);
+  return (
+    <li className="cartao">
+      <h3 className="titulo-cartao">
+        <Link href={`/receita/${linha.recipe_id}`}>{linha.title}</Link>
+      </h3>
+      {linha.status === "incomplete" && <p className="apoio">receita incompleta</p>}
+      {linha.tags.length > 0 && <p className="apoio">{linha.tags.join(", ")}</p>}
+      {avisos.length > 0 && (
+        <p className="selo nolist"><Icone nome="nolist" /> {avisos.join(", ")}</p>
+      )}
+      <Selo linha={linha} />
+    </li>
+  );
+}
+
+function Grupo({ nome, linhas, recolhivel = false }: {
+  nome: string; linhas: Linha[]; recolhivel?: boolean;
+}) {
+  const miolo =
+    linhas.length === 0
+      ? <p className="vazio">Nada por enquanto. Quando a despensa tiver o que falta, a receita aparece aqui.</p>
+      : <ul className="cartoes">{linhas.map((r) => <Cartao key={r.recipe_id} linha={r} />)}</ul>;
+
+  const titulo = <>{nome} <span className="contagem">{linhas.length}</span></>;
+
+  // "Falta 2 ou mais" nasce recolhido: é a lista mais comprida e a menos urgente.
+  return (
+    <section className="grupo">
+      {recolhivel ? (
+        <details>
+          <summary><h2>{titulo}</h2></summary>
+          {miolo}
+        </details>
+      ) : (
+        <>
+          <h2>{titulo}</h2>
+          {miolo}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -62,54 +102,60 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   const atencao = precisamDeVoce(filtrar(todas, { buscaNormalizada: buscaNorm }));
 
   return (
-    <main>
-      <h1>Receitas</h1>
-      <form method="get">
-        <input
-          type="search"
-          name="q"
-          defaultValue={busca}
-          placeholder="Buscar pelo título"
-          aria-label="Buscar pelo título"
-        />
+    <main data-pagina="receitas">
+      <header className="faixa">
+        <div>
+          <h1>Receitas</h1>
+          <p>Veja o que dá pra fazer com o que você tem em casa.</p>
+        </div>
+        <form method="get" className="busca">
+          <label className="campo-busca">
+            <Icone nome="busca" />
+            <input
+              type="search"
+              name="q"
+              defaultValue={busca}
+              placeholder="Buscar pelo título"
+              aria-label="Buscar pelo título"
+            />
+          </label>
+          {etiquetas.map((t) => <input key={t} type="hidden" name="etq" value={t} />)}
+        </form>
+      </header>
+
+      <form method="get" className="filtros">
+        {busca && <input type="hidden" name="q" value={busca} />}
         <div className="etiquetas">
           {(tags.data ?? []).map((t) => (
-            <label key={t.name}>
-              <input type="checkbox" name="etq" value={t.name} defaultChecked={etiquetas.includes(t.name)} /> {t.name}
+            <label key={t.name} className="pilula">
+              <input type="checkbox" name="etq" value={t.name} defaultChecked={etiquetas.includes(t.name)} />
+              <span>{t.name}</span>
             </label>
           ))}
         </div>
-        <button type="submit">Filtrar</button> <Link href="/">Limpar</Link>
+        <button type="submit">Filtrar</button>
+        <Link href="/" className="acao-texto">Limpar</Link>
       </form>
 
-      <section>
-        <h2>Dá pra fazer agora ({g.agora.length})</h2>
-        {g.agora.length === 0 ? <p>Nada por enquanto.</p> : <Faixa linhas={g.agora} mostrarFalta={false} />}
-      </section>
-
-      <section>
-        <h2>Falta 1 coisa ({g.falta1.length})</h2>
-        {g.falta1.length === 0 ? <p>Nada por enquanto.</p> : <Faixa linhas={g.falta1} mostrarFalta />}
-      </section>
-
-      <section>
-        <details>
-          <summary>
-            <h2>Falta 2 ou mais ({g.falta2mais.length})</h2>
-          </summary>
-          {g.falta2mais.length === 0 ? <p>Nada por enquanto.</p> : <Faixa linhas={g.falta2mais} mostrarFalta />}
-        </details>
-      </section>
+      <div className="grupos">
+        <Grupo nome="Dá pra fazer agora" linhas={g.agora} />
+        <Grupo nome="Falta 1 coisa" linhas={g.falta1} />
+        <Grupo nome="Falta 2 ou mais" linhas={g.falta2mais} recolhivel />
+      </div>
 
       {atencao.length > 0 && (
-        <section>
-          <h2>Precisam de você ({atencao.length})</h2>
-          <p><small>Receitas que ainda não têm ingredientes. Abra para ver o vídeo ou colar a transcrição.</small></p>
-          <ul>
+        <section className="grupo precisam">
+          <h2>Precisam de você <span className="contagem">{atencao.length}</span></h2>
+          <p className="apoio">
+            Receitas que ainda não têm ingredientes. Abra para ver o vídeo ou colar a transcrição.
+          </p>
+          <ul className="cartoes">
             {atencao.map((r) => (
-              <li key={r.recipe_id}>
-                <Link href={`/receita/${r.recipe_id}`}><strong>{r.title}</strong></Link>{" "}
-                <small>({motivo(r)})</small>
+              <li key={r.recipe_id} className="cartao">
+                <h3 className="titulo-cartao">
+                  <Link href={`/receita/${r.recipe_id}`}>{r.title}</Link>
+                </h3>
+                <p className="apoio">{motivo(r)}</p>
               </li>
             ))}
           </ul>
