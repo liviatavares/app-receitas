@@ -82,12 +82,14 @@ dos dois caminhos apaga ou sobrescreve o que é `manual`.
 
 ## `status` e campos da própria receita
 
-- `status` é dado derivado, do worker: é recalculado a partir das linhas que de fato estão
-  em `recipe_ingredients` a cada gravação, também em receita curada e com a inserção fechada
-  (`complete` só com pelo menos um ingrediente e modo de preparo). Quantidade nula não conta
-  como incompleta: a regra nº 1 manda nular o que a fonte não disse, e sal a gosto é receita
-  correta, não receita quebrada.
-  Nenhuma tela o escreve à mão, só `colarTranscricao` (volta a `pending`).
+- `status` é dado derivado: é recalculado pela função `recalcular_status` do banco (migration
+  0012) a partir das linhas que de fato estão em `recipe_ingredients`, chamada pelo worker a cada
+  gravação, também em receita curada e com a inserção fechada, **e por toda edição manual que
+  carimba a receita** (`complete` só com pelo menos um ingrediente e modo de preparo). Quantidade
+  nula não conta como incompleta: a regra nº 1 manda nular o que a fonte não disse, e sal a gosto
+  é receita correta, não receita quebrada.
+  `colarTranscricao` continua sendo a única tela que escreve `status` direto (volta a `pending`),
+  e o guarda do `pending` vale para as duas portas: a função não toca receita `pending`.
 - Em receita com `manual_edit_at`, `title`, `instructions`, `servings` e `caption` só são
   preenchidos se nulos (é a regra "só preenche campos nulos", com `status` como a única
   exceção, declarada acima). `title` igual à `source_url` conta como vazio: é o marcador que o
