@@ -42,3 +42,41 @@ test("sem cookie, quem manda é o sistema", async ({ browser }) => {
 
   await ctx.close();
 });
+
+test("no celular a barra fica embaixo e não cobre a última linha", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/despensa");
+
+  const barra = page.getByRole("navigation");
+  const caixa = (await barra.boundingBox())!;
+  // Embaixo, ao alcance do polegar.
+  expect(caixa.y + caixa.height).toBeGreaterThanOrEqual(638);
+
+  // As quatro abas cabem em 320 px, cada uma com pelo menos 40 px de alvo.
+  for (const nome of ["Receitas", "Despensa", "Importar", "Ajustes"]) {
+    const alvo = (await barra.getByRole("link", { name: nome }).boundingBox())!;
+    expect(alvo.height, `alvo de ${nome}`).toBeGreaterThanOrEqual(40);
+    expect(alvo.x + alvo.width, `${nome} vazando`).toBeLessThanOrEqual(321);
+  }
+
+  // A última linha da lista continua alcançável com a barra fixa por cima.
+  const ultimo = page.locator("main li").last();
+  await ultimo.scrollIntoViewIfNeeded();
+  await page.mouse.wheel(0, 2000);
+  const linha = (await ultimo.boundingBox())!;
+  expect(linha.y + linha.height).toBeLessThanOrEqual(caixa.y + 1);
+});
+
+test("no computador a barra fica no topo e o item ativo usa a cor da página", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/despensa");
+
+  const barra = page.getByRole("navigation");
+  const caixa = (await barra.boundingBox())!;
+  expect(caixa.y).toBeLessThan(40);
+
+  const ativo = barra.getByRole("link", { name: "Despensa" });
+  await expect(ativo).toHaveAttribute("aria-current", "page");
+  expect(await ativo.evaluate((el) => getComputedStyle(el).backgroundColor))
+    .toBe("rgb(168, 213, 162)");
+});
