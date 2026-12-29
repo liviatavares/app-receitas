@@ -1,0 +1,131 @@
+/*
+ * Os tokens do guia de estilos (Figma: "Receitas e Despensa: guia de estilos e telas").
+ * Os nomes são os de lá, sem tradução: mudou uma cor no Figma, o nome diz onde mexer aqui.
+ *
+ * Nenhuma outra parte do projeto escreve cor, espaço ou raio literal. Se faltar um valor,
+ * ele nasce aqui primeiro. Os pares de contraste da tabela do guia são testados em
+ * tests/contraste.test.ts, e esse teste falha sozinho se um fundo escurecer.
+ */
+
+:root,
+[data-tema="claro"] {
+  /* As cinco cores de página são iguais nos dois temas: é o guia que manda. */
+  --pagina-receitas: #f2c14e;
+  --pagina-despensa: #a8d5a2;
+  --pagina-importar: #c4baf0;
+  --pagina-ajustes: #f2ad97;
+  --pagina-sobre: #12301f;
+
+  --fundo-pagina: #f7fbf4;
+  --fundo-superficie: #ffffff;
+  --fundo-sutil: #eaf3e6;
+
+  --borda-padrao: #d9e6d4;
+  --borda-campo: #6b8574;
+  --borda-foco: #5b3fd6;
+
+  --texto-principal: #12301f;
+  --texto-secundario: #4a6354;
+  --texto-desabilitado: #6b8574;
+
+  --acao-principal: #0f7a45;
+  --acao-hover: #0b5e35;
+  --acao-sobre: #ffffff;
+  --acao-sutil: #e4f1df;
+  --acao-texto: #0b5e35;
+
+  --status-pronta-fundo: #e4f1df;
+  --status-pronta-texto: #0b5e35;
+  --status-falta-fundo: #fbf1d3;
+  --status-falta-texto: #7a4b00;
+  --status-falta2-fundo: #fae5dd;
+  --status-falta2-texto: #9c3018;
+  --status-nolist-fundo: #f5e4ef;
+  --status-nolist-texto: #8e1f6e;
+  --status-erro: #b3261e;
+}
+
+[data-tema="escuro"] {
+  --pagina-receitas: #f2c14e;
+  --pagina-despensa: #a8d5a2;
+  --pagina-importar: #c4baf0;
+  --pagina-ajustes: #f2ad97;
+  --pagina-sobre: #12301f;
+
+  --fundo-pagina: #0f1a14;
+  --fundo-superficie: #18261e;
+  --fundo-sutil: #22342a;
+
+  --borda-padrao: #2f4539;
+  --borda-campo: #7a9384;
+  --borda-foco: #c4baf0;
+
+  --texto-principal: #f7fbf4;
+  --texto-secundario: #b4c6ba;
+  --texto-desabilitado: #7a9384;
+
+  --acao-principal: #f2c14e;
+  --acao-hover: #f5d58a;
+  --acao-sobre: #12301f;
+  --acao-sutil: #17502c;
+  --acao-texto: #f2c14e;
+
+  --status-pronta-fundo: #173a22;
+  --status-pronta-texto: #8fe08a;
+  --status-falta-fundo: #3f3108;
+  --status-falta-texto: #f5d58a;
+  --status-falta2-fundo: #4a2218;
+  --status-falta2-texto: #ffa590;
+  --status-nolist-fundo: #43183a;
+  --status-nolist-texto: #f5a3da;
+  --status-erro: #ffa590;
+}
+
+/* Quem nunca clicou no botão segue o sistema. Quem clicou tem data-tema e manda nisto. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="claro"]) {
+    --fundo-pagina: #0f1a14;
+    --fundo-superficie: #18261e;
+    --fundo-sutil: #22342a;
+
+    --borda-padrao: #2f4539;
+    --borda-campo: #7a9384;
+    --borda-foco: #c4baf0;
+
+    --texto-principal: #f7fbf4;
+    --texto-secundario: #b4c6ba;
+    --texto-desabilitado: #7a9384;
+
+    --acao-principal: #f2c14e;
+    --acao-hover: #f5d58a;
+    --acao-sobre: #12301f;
+    --acao-sutil: #17502c;
+    --acao-texto: #f2c14e;
+
+    --status-pronta-fundo: #173a22;
+    --status-pronta-texto: #8fe08a;
+    --status-falta-fundo: #3f3108;
+    --status-falta-texto: #f5d58a;
+    --status-falta2-fundo: #4a2218;
+    --status-falta2-texto: #ffa590;
+    --status-nolist-fundo: #43183a;
+    --status-nolist-texto: #f5a3da;
+    --status-erro: #ffa590;
+  }
+}
+
+/* Espaços e raios não mudam com o tema. Múltiplos de 4, como o guia pede. */
+:root {
+  --espaco-4: 4px;
+  --espaco-8: 8px;
+  --espaco-12: 12px;
+  --espaco-16: 16px;
+  --espaco-24: 24px;
+  --espaco-32: 32px;
+  --espaco-48: 48px;
+
+  --raio-campo: 10px;
+  --raio-cartao: 16px;
+  --raio-faixa: 20px;
+  --raio-pilula: 999px;
+}
