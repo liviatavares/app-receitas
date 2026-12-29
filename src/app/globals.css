@@ -1099,9 +1099,12 @@ main.login h1 {
   justify-self: start;
 }
 
-/* A troca, na linha do ingrediente: ela TEM com o que fazer, só não o nome exato. Apoio, e não
- * selo, porque a resposta principal daquela linha já é "Você tem" — isto diz com o quê. */
-.ingrediente .troca {
-  font: var(--texto-apoio);
-  color: var(--texto-secundario);
+/* O terceiro estado, na linha do ingrediente: ela tem com o que fazer, com outro nome. Superfície
+ * neutra com contorno da cor de "pronta" — não é falta, e também não é o verde cheio de quem tem
+ * o ingrediente que a receita nomeia. A diferença tem de ser visível de pé na cozinha, antes de
+ * ela ler a frase. */
+.selo.troca {
+  background: var(--fundo-superficie);
+  color: var(--texto-primario);
+  box-shadow: inset 0 0 0 1px var(--status-pronta-texto);
 }

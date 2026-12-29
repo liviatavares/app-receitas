@@ -69,6 +69,12 @@ test("home: as três faixas, busca e filtro por etiqueta", async ({ page }) => {
   // Uma receita cujos ingredientes estão todos na despensa ou nos básicos.
   await expect(page.getByRole("link", { name: /Omelete de queijo/ })).toBeVisible();
 
+  // O cartão de quem só dá pra fazer por uma TROCA diz quantas são. Sem isto, "Você tem tudo"
+  // em verde é a única coisa na tela, e ela escolhe a receita achando que tem o nome exato de
+  // tudo — o preço que o desenho aceitou pagar, com esta linha como o troco.
+  const arroz = page.locator("li.cartao").filter({ hasText: "Arroz de forno com queijo" });
+  await expect(arroz).toContainText("1 troca de tipo");
+
   await page.getByPlaceholder("Buscar pelo título").fill("omelete");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/q=omelete/);
@@ -232,8 +238,11 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   // tem de dizer QUAL item cobre — "Você tem" sozinho não responde o que ela vai pegar.
   const linhaParmesao = page.locator("li").filter({
     has: page.getByLabel("Texto de queijo parmesão", { exact: true }) });
-  await expect(linhaParmesao.locator("small")).toHaveText("você tem queijo no lugar");
+  // O selo é o TERCEIRO estado, e não o mesmo "Você tem" verde do que ela tem pelo nome exato:
+  // ela não tem queijo parmesão, tem queijo. Dizer "Você tem" ali é exagerar sobre a cozinha dela.
+  await expect(linhaParmesao.locator(".selo")).toHaveText("Você tem queijo no lugar");
   await expect(linhaParmesao.getByText("Falta em casa")).toHaveCount(0);
+  await expect(linhaParmesao.getByText("Você tem", { exact: true })).toHaveCount(0);
 
   // Ligar uma etiqueta à mão: o botão vira aria-pressed.
   const etiqueta = page.getByRole("button", { name: "janta" });

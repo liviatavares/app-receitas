@@ -13,10 +13,12 @@ export function criarVigia() {
     problemas,
     /** Liga a escuta numa página. É aqui que um erro de hidratação apareceria. */
     vigiar(page: Page) {
+      // A URL entra na mensagem porque o vigia é do ARQUIVO inteiro: sem ela, um erro só diz que
+      // houve erro em alguma das vinte telas, e achar qual custa uma rodada por teste.
       page.on("console", (m) => {
-        if (m.type() === "error") problemas.push(`console.error: ${m.text()}`);
+        if (m.type() === "error") problemas.push(`console.error em ${page.url()}: ${m.text()}`);
       });
-      page.on("pageerror", (e) => problemas.push(`pageerror: ${e.message}`));
+      page.on("pageerror", (e) => problemas.push(`pageerror em ${page.url()}: ${e.message}`));
     },
   };
 }

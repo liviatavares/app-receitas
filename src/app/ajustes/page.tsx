@@ -9,7 +9,7 @@ import {
   desligarPar,
   ligarPar,
   recusarPar,
-  resolverOuCriar,
+  resolverExistente,
 } from "@/lib/conta-como";
 import { mensagemDeRenomear, renomearIngrediente } from "@/lib/renomear";
 import {
@@ -110,11 +110,18 @@ async function ligar(formData: FormData) {
   "use server";
   let mensagem: string;
   try {
-    const escrito = String(formData.get("nome") ?? "");
-    const id = String(formData.get("ingredient_id") ?? "") || (await resolverOuCriar(escrito)).id;
-    const geral = await ligarPar(id, String(formData.get("geral") ?? ""));
-    const nome = String(formData.get("rotulo") ?? "") || escrito.trim().toLowerCase();
-    mensagem = `Agora "${nome}" resolve "${geral}": a receita que pede "${geral}" para de dizer que falta.`;
+    // O lado esquerdo é escolhido entre os que já existem, nunca criado: ver `resolverExistente`.
+    const marcado = String(formData.get("ingredient_id") ?? "");
+    const esquerdo = marcado
+      ? { id: marcado, canonical_name: String(formData.get("rotulo") ?? "") }
+      : await resolverExistente(String(formData.get("nome") ?? ""));
+    const geral = await ligarPar(esquerdo.id, String(formData.get("geral") ?? ""));
+    // O nome que a frase diz é o CANÔNICO, não o que ela digitou: digitar "Queijos" e ler
+    // 'Agora "queijos" resolve …' seria o app falando de um ingrediente que não existe.
+    const nome = esquerdo.canonical_name;
+    mensagem =
+      `Agora "${nome}" resolve "${geral}": a receita que pede "${geral}" fica resolvida com ` +
+      `"${nome}", e a que pede "${nome}" fica resolvida se você tiver "${geral}".`;
   } catch (e) {
     mensagem = e instanceof Error ? e.message : String(e);
   }
@@ -313,9 +320,14 @@ export default async function Ajustes({
                   <strong>{c.nome}</strong> e <strong>{c.geral}</strong> — na sua cozinha, uma
                   resolve a outra?
                 </p>
+                {/* As DUAS consequências, porque são as duas regras que um clique liga. Dizer
+                    só uma esconde dela que a relação vale nos dois sentidos — e é o sentido
+                    calado que depois a surpreende numa receita que ela nem estava olhando. */}
                 <p className="consequencia">
                   Confirmando: a receita que pede <strong>{c.geral}</strong> passa a dizer que
-                  você tem <strong>{c.nome}</strong>, em vez de dizer que falta.
+                  você tem <strong>{c.nome}</strong>, em vez de dizer que falta — e a que pede{" "}
+                  <strong>{c.nome}</strong> fica resolvida se você tiver só{" "}
+                  <strong>{c.geral}</strong>.
                 </p>
                 <div className="respostas">
                   <form action={ligar}>

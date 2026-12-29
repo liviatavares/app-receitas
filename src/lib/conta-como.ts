@@ -10,25 +10,82 @@ export type Candidato = {
   semelhanca: number;
 };
 
-/** O canonical_name de um ingrediente, para a mensagem de recusa. */
-async function nomeDe(id: string): Promise<string> {
-  const { data, error } = await getDb()
-    .from("ingredients").select("canonical_name").eq("id", id).maybeSingle();
-  if (error) throw new Error(`nomeDe: ${error.message}`);
-  return (data as { canonical_name: string } | null)?.canonical_name ?? "esse ingrediente";
+
+/** O exato (nome ou apelido), ou nada. A normalização inteira vive no SQL. */
+async function exatoDe(nomeDigitado: string): Promise<Ingredient | null> {
+  const achados = await resolveIngredient(limpar(nomeDigitado).toLowerCase());
+  const exato = achados.length === 1 && achados[0].similarity === 1 ? achados[0] : null;
+  return exato ? { id: exato.ingredient_id, canonical_name: exato.canonical_name } : null;
 }
 
 /**
- * Acha o ingrediente pelo nome digitado, e só cria se não houver exato. Exportada porque a tela
- * de Ajustes pede os DOIS lados por nome: o par escrito à mão não tem id nenhum em mãos.
+ * O ingrediente que ELA JÁ TEM, pelo nome digitado — nunca criando nada.
+ *
+ * É o lado esquerdo do par escrito à mão. O desenho dá UM lado que cria ("escolhe o ingrediente e
+ * digita o nome do lado geral, que é criado se não existir"), e este não é ele: toda outra porta
+ * deste app pergunta "você quis dizer?" antes de cunhar um nome novo, e um formulário que criasse
+ * em silêncio traria pela porta nova justamente o anti-objetivo da relação — o mesmo ingrediente
+ * com dois nomes. Ela escolhe da lista; o campo tem o `datalist` com todos.
  */
-export async function resolverOuCriar(nomeDigitado: string): Promise<Ingredient> {
-  const nome = limpar(nomeDigitado).toLowerCase();
-  const achados = await resolveIngredient(nome);
-  const exato = achados.length === 1 && achados[0].similarity === 1 ? achados[0] : null;
-  return exato
-    ? { id: exato.ingredient_id, canonical_name: exato.canonical_name }
-    : await createIngredient(nome);
+export async function resolverExistente(nomeDigitado: string): Promise<Ingredient> {
+  const achado = await exatoDe(nomeDigitado);
+  if (!achado) {
+    throw new Error(
+      `"${limpar(nomeDigitado).toLowerCase()}" não existe como ingrediente. Escolha um nome da ` +
+        `lista: o par liga dois ingredientes que o app já conhece.`,
+    );
+  }
+  return achado;
+}
+
+/**
+ * A relação é de UM DEGRAU: ninguém é filho e lado geral ao mesmo tempo. O guarda antigo olhava só
+ * o par inverso exato, então corrente (`A→B`, `B→C`) e ciclo de três passavam — achado pela
+ * revisão de 29/12/2026. A regra do desenho é mais larga, e são estas duas perguntas.
+ *
+ * A outra porta é `fundir_ingrediente`, que também escreve `conta_como`: lá o mesmo invariante é
+ * mantido pela migration 0018, porque uma fusão não pode ser RECUSADA por causa de um par — ela
+ * descarta o par e põe no relatório.
+ */
+type Degrau = {
+  ingredient_id: string;
+  geral_id: string;
+  filho: { canonical_name: string };
+  geral: { canonical_name: string };
+};
+
+const SELECT_DEGRAU =
+  "ingredient_id, geral_id, " +
+  "filho:ingredients!conta_como_ingredient_id_fkey(canonical_name), " +
+  "geral:ingredients!conta_como_geral_id_fkey(canonical_name)";
+
+/** Alguém já conta como `ingredientId`: ele é lado geral, e lado geral não vira filho. */
+async function recusarSeJaEhGeral(ingredientId: string): Promise<void> {
+  const { data, error } = await getDb()
+    .from("conta_como").select(SELECT_DEGRAU).eq("geral_id", ingredientId).limit(1);
+  if (error) throw new Error(`ligarPar: ${error.message}`);
+  const linha = ((data ?? []) as unknown as Degrau[])[0];
+  if (linha) {
+    throw new Error(
+      `"${linha.filho.canonical_name}" já resolve "${linha.geral.canonical_name}". ` +
+        `A relação tem um degrau só: desfaça aquele par antes, se quiser inverter a direção.`,
+    );
+  }
+}
+
+/** O lado geral escolhido já conta como outra coisa — o ciclo de dois entra aqui também. */
+async function recusarSeJaEhFilho(geral: Ingredient, ingredientId: string): Promise<void> {
+  const { data, error } = await getDb()
+    .from("conta_como").select(SELECT_DEGRAU).eq("ingredient_id", geral.id).limit(1);
+  if (error) throw new Error(`ligarPar: ${error.message}`);
+  const linha = ((data ?? []) as unknown as Degrau[])[0];
+  if (linha) {
+    throw new Error(
+      `"${geral.canonical_name}" já conta como "${linha.geral.canonical_name}". ` +
+        `A relação tem um degrau só: o que já resolve outra coisa não pode ser o lado geral de ` +
+        `ninguém.${linha.geral_id === ingredientId ? " Os dois não podem resolver um ao outro." : ""}`,
+    );
+  }
 }
 
 /**
@@ -40,27 +97,20 @@ export async function resolverOuCriar(nomeDigitado: string): Promise<Ingredient>
  * um ingrediente tem um lado geral só. Erro aqui obrigaria ela a desligar antes de corrigir.
  */
 export async function ligarPar(ingredientId: string, geralNome: string): Promise<string> {
-  const geral = await resolverOuCriar(geralNome);
+  // Os guardas rodam ANTES de criar o lado geral, e não depois: um par recusado não pode deixar
+  // para trás o ingrediente que ela digitou (achado pela revisão de 29/12/2026). A pergunta
+  // "alguém já conta como este?" não precisa do lado geral, então vem primeiro de todas.
+  await recusarSeJaEhGeral(ingredientId);
+
+  const nome = limpar(geralNome).toLowerCase();
+  const exato = await exatoDe(nome);
+  if (exato) await recusarSeJaEhFilho(exato, ingredientId);
+  // Um ingrediente recém-criado não pode ser filho de ninguém nem ser ele mesmo: os dois guardas
+  // acima só têm o que achar quando o nome já existia.
+  const geral = exato ?? (await createIngredient(nome));
 
   if (geral.id === ingredientId) {
     throw new Error(`"${geral.canonical_name}" é o próprio ingrediente: nada a resolver.`);
-  }
-
-  // O ciclo é checado AQUI, e não no banco, porque esta regra tem uma porta só: a tela de
-  // Ajustes. A regra da carne mora no banco porque ingrediente nasce em duas portas (tela e
-  // worker) e em duas linguagens; par só nasce de um clique dela.
-  const { data: inverso, error } = await getDb()
-    .from("conta_como")
-    .select("ingredient_id")
-    .eq("ingredient_id", geral.id)
-    .eq("geral_id", ingredientId)
-    .maybeSingle();
-  if (error) throw new Error(`ligarPar: ${error.message}`);
-  if (inverso) {
-    throw new Error(
-      `"${geral.canonical_name}" já conta como "${await nomeDe(ingredientId)}". ` +
-        `A relação tem um lado só: os dois não podem resolver um ao outro.`,
-    );
   }
 
   const { error: erroGravar } = await getDb()

@@ -43,20 +43,46 @@ export type Troca = { pede: string; tem: string };
  * receita diria "você tem X" sobre um ingrediente que a contagem ainda chama de faltante.
  */
 export async function trocasDaReceita(recipeId: string): Promise<Troca[]> {
-  const { data, error } = await getDb().rpc("recipe_distances");
-  if (error) throw new Error(`trocas: ${error.message}`);
-  const linha = ((data ?? []) as { recipe_id: string; outro_tipo_names: string[] }[]).find(
-    (r) => r.recipe_id === recipeId,
-  );
-  return trocasDeNomes(linha?.outro_tipo_names ?? []);
+  const db = getDb();
+  const [dist, itens] = await Promise.all([
+    db.rpc("recipe_distances"),
+    db.from("recipe_ingredients").select("ingredients(canonical_name)").eq("recipe_id", recipeId),
+  ]);
+  if (dist.error) throw new Error(`trocas: ${dist.error.message}`);
+  if (itens.error) throw new Error(`trocas: ${itens.error.message}`);
+  const linha = (
+    (dist.data ?? []) as {
+      recipe_id: string;
+      missing_names: string[];
+      outro_tipo_names: string[];
+    }[]
+  ).find((r) => r.recipe_id === recipeId);
+  const nomes = ((itens.data ?? []) as unknown as { ingredients: { canonical_name: string } }[])
+    .map((i) => i.ingredients.canonical_name);
+  return trocasDeNomes(linha?.outro_tipo_names ?? [], nomes, linha?.missing_names ?? []);
 }
 
 /**
- * As mesmas trocas a partir de `outro_tipo_names` já em mãos. A página da receita lê
+ * As mesmas trocas a partir do que a página já tem em mãos. A página da receita lê
  * `recipe_distances` para o selo da faixa; chamar `trocasDaReceita` ali faria a MESMA função do
  * banco rodar duas vezes no mesmo request.
+ *
+ * Dois conjuntos entram, porque o par resolve nos DOIS sentidos e a classificação do banco os
+ * separa (achado pela revisão de 29/12/2026):
+ *
+ * - `outroTipo`: ela tem o lado geral, ou um irmão por ele, e a receita pede o específico.
+ *   O banco chama isso de "tem outro tipo".
+ * - `naReceita`: todos os nomes da receita. Os que ela não tem pelo nome exato e que mesmo assim
+ *   não faltam só podem estar cobertos por um par — e o banco os classifica como TEM, sem dizer
+ *   com o quê. É o caso `batata inglesa` na despensa com a receita pedindo `batata`: a queixa
+ *   que começou tudo. `faltando` sai fora porque falta é falta, e não troca.
  */
-export async function trocasDeNomes(pedidos: string[]): Promise<Troca[]> {
+export async function trocasDeNomes(
+  outroTipo: string[],
+  naReceita: string[] = [],
+  faltando: string[] = [],
+): Promise<Troca[]> {
+  const pedidos = [...new Set([...outroTipo, ...naReceita])];
   if (pedidos.length === 0) return [];
   const db = getDb();
 
@@ -79,11 +105,29 @@ export async function trocasDeNomes(pedidos: string[]): Promise<Troca[]> {
     ...(basicos.data ?? []).map((b) => b.ingredient_id as string),
   ]);
 
+  const faltam = new Set(faltando);
   const trocas: Troca[] = [];
   for (const pede of pedidos) {
     const id = idDe.get(pede);
-    const geral = id ? geralDe.get(id) : undefined;
-    if (!id || !geral) continue;
+    if (!id || faltam.has(pede)) continue;
+
+    // O que ela tem pelo nome exato não é troca nenhuma: é o que a receita pede.
+    if (emCasa.has(id)) continue;
+
+    // Caso TEM por par: algo que ela tem conta como o que a receita pede. Vem primeiro porque é
+    // o sentido que a tela de Ajustes propõe, e portanto o mais comum na base dela.
+    const porPar = (pares.data ?? [])
+      .filter((p) => p.geral_id === id)
+      .map((p) => p.ingredient_id as string)
+      .find((filho) => emCasa.has(filho));
+    if (porPar) {
+      const nomePar = nomeDe.get(porPar);
+      if (nomePar) trocas.push({ pede, tem: nomePar });
+      continue;
+    }
+
+    const geral = geralDe.get(id);
+    if (!geral) continue;
     // Primeiro o próprio lado geral, depois um irmão: é a ordem em que ela pensaria. "Pede
     // parmesão, tenho queijo" vem antes de "pede parmesão, tenho ralado".
     const cobre = emCasa.has(geral)

@@ -125,6 +125,41 @@ describe("fundir com conta_como", () => {
       expect(depois.data).toEqual(antes.data);
     }));
 
+  // C1 da revisão de 29/12/2026, reproduzido antes de consertar: o bloco que trata o antigo como
+  // FILHO migrava `ingredient_id` sem olhar para QUEM era o lado geral. Quando era o próprio
+  // sobrevivente, o update escrevia `(X, X)`, batia no check e abortava a fusão inteira — ela via
+  // o nome da constraint do Postgres no aviso, e o renomear não acontecia.
+  it("o antigo contando como o sobrevivente não aborta a fusão", () =>
+    withDb(async (db) => {
+      await semear();
+      const antigo = await idDe("queijo ralado");
+      const vivo = await idDe("queijo mussarela");
+      await db.from("conta_como").insert({ ingredient_id: antigo, geral_id: vivo });
+      await expect(fundirIngrediente(antigo, vivo)).resolves.toBeTruthy();
+      // O par virou vazio na fusão (um ingrediente não conta como si mesmo), então some.
+      expect(await geralDe(vivo)).toBeNull();
+    }));
+
+  // I5 da mesma revisão: a fusão é a SEGUNDA porta da relação, e escrevia um ciclo de dois que a
+  // tela recusa. `/ajustes` ficava dizendo "B resolve C" e "C resolve B" ao mesmo tempo.
+  it("a fusão não cria ciclo de dois", () =>
+    withDb(async (db) => {
+      await semear();
+      const a = await idDe("queijo ralado");
+      const b = await idDe("leite");
+      const c = await idDe("queijo mussarela");
+      await db.from("conta_como").insert([
+        { ingredient_id: a, geral_id: b },
+        { ingredient_id: b, geral_id: c },
+      ]);
+      await fundirIngrediente(a, c);
+      const { data } = await db.from("conta_como").select("ingredient_id, geral_id");
+      const ciclo = (data ?? []).some((x) =>
+        (data ?? []).some((y) => x.ingredient_id === y.geral_id && x.geral_id === y.ingredient_id),
+      );
+      expect(ciclo).toBe(false);
+    }));
+
   it("recusa duplicada não aborta a fusão", () =>
     withDb(async (db) => {
       await semear();

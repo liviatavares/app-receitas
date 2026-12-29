@@ -50,6 +50,15 @@ function Cartao({ linha }: { linha: Linha }) {
         <p className="selo nolist"><Icone nome="nolist" /> {avisos.join(", ")}</p>
       )}
       <Selo linha={linha} />
+      {/* A troca não conta como faltante — decisão dela, 29/12/2026 — então o selo acima pode
+          dizer "Você tem tudo" para uma receita que só sai com um substituto. Esta linha é o
+          troco que o desenho prometeu: a home não nomeia a troca (é a receita que nomeia), mas
+          diz que existe, para ela não escolher achando que tem o nome exato de tudo. */}
+      {linha.outro_tipo_count > 0 && (
+        <p className="apoio">
+          {linha.outro_tipo_count} troca{linha.outro_tipo_count > 1 ? "s" : ""} de tipo
+        </p>
+      )}
     </li>
   );
 }

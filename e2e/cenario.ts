@@ -86,7 +86,12 @@ const DESPENSA: [string, string | null][] = [
 
 const INGREDIENTES = ["frango", "arroz", "leite de coco", "curry em pó", "tomate", "queijo",
                       "macarrão", "ovo", "manjericão", "bacon", "cenoura", "grão-de-bico",
-                      "queijo parmesão"];
+                      "queijo parmesão",
+                      // O lado esquerdo do par escrito à mão, na tela de Ajustes. Declarado aqui
+                      // de propósito: a tela recusa ligar um nome que não existe, então o teste
+                      // criaria o ingrediente na primeira passada e o cenário passaria a diferir
+                      // deste arquivo em toda passada seguinte.
+                      "queijo mussarela"];
 
 export async function semear() {
   if (!SERVICE) throw new Error("SUPABASE_SERVICE_ROLE_KEY ausente: rode `npm run test:env`.");

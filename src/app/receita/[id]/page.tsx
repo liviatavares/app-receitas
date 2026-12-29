@@ -63,14 +63,21 @@ export default async function Receita(
   // própria, o cartão poderia dizer "falta leite" e a receita dizer que você tem.
   const linha = ((dist.data ?? []) as Linha[]).find((r) => r.recipe_id === id);
   const faltantes = new Set(linha?.missing_names ?? []);
-  // O terceiro estado: ela TEM com o que fazer, só não o nome exato. Por ingrediente, porque é
-  // na linha do ingrediente que ela olha quando está de pé na cozinha.
-  const cobertoPor = new Map(
-    (await trocasDeNomes(linha?.outro_tipo_names ?? [])).map((t) => [t.pede, t.tem]),
-  );
-
   const lista = ((itens.data ?? []) as unknown as Ingrediente[]).sort((a, b) =>
     a.ingredients.canonical_name.localeCompare(b.ingredients.canonical_name, "pt-BR"),
+  );
+
+  // O terceiro estado: ela TEM com o que fazer, só não o nome exato. Por ingrediente, porque é
+  // na linha do ingrediente que ela olha quando está de pé na cozinha. Os três conjuntos vão
+  // juntos porque o par resolve nos dois sentidos e só um deles vira "outro tipo" no banco.
+  const cobertoPor = new Map(
+    (
+      await trocasDeNomes(
+        linha?.outro_tipo_names ?? [],
+        linha ? lista.map((i) => i.ingredients.canonical_name) : [],
+        linha?.missing_names ?? [],
+      )
+    ).map((t) => [t.pede, t.tem]),
   );
   const ativas = new Set((ligadas.data ?? []).map((t) => t.tag_id as string));
 
@@ -253,21 +260,25 @@ export default async function Receita(
               <li key={i.ingredient_id} className="ingrediente">
                 {/* Só quando a receita ENTRA no ranking: fora dele `faltantes` é vazio, e um
                     "Você tem" em cima de receita não extraída seria mentira, não ausência. */}
+                {/* Três estados, e o do meio é um SELO próprio, não o verde do que ela tem com
+                    o nome exato: ela não tem queijo parmesão, tem queijo. Dizer "Você tem" ali
+                    exagera sobre a cozinha dela, que é o defeito que esta relação veio consertar.
+                    Nenhum deles é `role="status"`: é estado da página no carregamento, não
+                    atualização — a mesma razão que fez o aviso do bloco de edição virar `<p>`. */}
                 {linha &&
                   (faltantes.has(nome) ? (
                     <p className="selo falta">
                       <Icone nome="falta" /> Falta em casa
+                    </p>
+                  ) : cobertoPor.has(nome) ? (
+                    <p className="selo troca">
+                      <Icone nome="troca" /> Você tem {cobertoPor.get(nome)} no lugar
                     </p>
                   ) : (
                     <p className="selo pronta">
                       <Icone nome="confirma" /> Você tem
                     </p>
                   ))}
-                {/* NÃO é `role="status"`: é estado da página no carregamento, não atualização —
-                    mesma razão que fez o aviso do bloco de edição virar `<p>` simples. */}
-                {cobertoPor.has(nome) && (
-                  <small className="troca">você tem {cobertoPor.get(nome)} no lugar</small>
-                )}
                 <form action={salvar}>
                   <input type="hidden" name="ingredient_id" value={i.ingredient_id} />
                   <input

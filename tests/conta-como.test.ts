@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { getDb } from "@/lib/supabase/db";
 import { idDe, seedCenario, seedParaPares, withDb } from "./helpers/db";
-import { candidatosDePar, desligarPar, ligarPar, recusarPar } from "@/lib/conta-como";
+import {
+  candidatosDePar,
+  desligarPar,
+  ligarPar,
+  recusarPar,
+  resolverExistente,
+} from "@/lib/conta-como";
 
 /**
  * Ligar, desligar, recusar e propor os pares de "uma resolve a outra".
@@ -55,8 +61,12 @@ describe("ligar par", () => {
     withDb(async () => {
       await semear();
       await ligarPar(await idDe("queijo mussarela"), "leite");
-      await expect(ligarPar(await idDe("leite"), "queijo mussarela"))
-        .rejects.toThrow(/já conta como/);
+      // A razão nomeia o par que já existe e a regra que ele obriga — nos dois guardas, porque
+      // ciclo de dois é um caso particular de "este aqui já é lado geral de alguém".
+      const erro = await ligarPar(await idDe("leite"), "queijo mussarela").catch((e: Error) => e);
+      expect((erro as Error).message).toMatch(/um degrau só/);
+      expect((erro as Error).message).toContain("queijo mussarela");
+      expect((erro as Error).message).toContain("leite");
     }));
 
   it("ligar de novo troca o lado geral, em vez de dar erro", () =>
@@ -65,6 +75,53 @@ describe("ligar par", () => {
       const filho = await idDe("queijo mussarela");
       await ligarPar(filho, "leite");
       expect(await ligarPar(filho, "tomate")).toBe("tomate");
+    }));
+
+  // I5 da revisão: a regra do desenho é "nenhum lado geral pode ser filho de alguém" — o guarda
+  // olhava só o par inverso exato, então corrente de dois degraus e ciclo de três passavam.
+  it("corrente de dois degraus é recusada: o lado geral não pode ser filho de ninguém", () =>
+    withDb(async () => {
+      await semear();
+      await ligarPar(await idDe("queijo ralado"), "leite");
+      await expect(ligarPar(await idDe("queijo mussarela"), "queijo ralado"))
+        .rejects.toThrow(/já conta como/);
+    }));
+
+  it("quem já é lado geral de alguém não pode virar filho", () =>
+    withDb(async () => {
+      await semear();
+      await ligarPar(await idDe("queijo ralado"), "leite");
+      await expect(ligarPar(await idDe("leite"), "tomate")).rejects.toThrow(/já resolve/);
+    }));
+
+  // I6 da revisão: o formulário à mão criava os DOIS lados, sem a pergunta "você quis dizer?" que
+  // toda outra porta deste app faz. Um erro de digitação à esquerda cunhava um ingrediente novo
+  // para sempre, e ele passava a aparecer em todo autocompletar. O desenho só manda criar o lado
+  // geral: o da esquerda ela escolhe entre os que já existem.
+  it("nome que não existe à esquerda é recusado, em vez de virar ingrediente novo", () =>
+    withDb(async (db) => {
+      await semear();
+      await expect(resolverExistente("batata ingelsa")).rejects.toThrow(/não existe/);
+      const { count } = await db.from("ingredients")
+        .select("*", { count: "exact", head: true }).eq("canonical_name", "batata ingelsa");
+      expect(count).toBe(0);
+    }));
+
+  it("sem acento e com maiúscula ainda acha o que já existe", () =>
+    withDb(async () => {
+      await semear();
+      expect((await resolverExistente("Batata Inglesa")).canonical_name).toBe("batata inglesa");
+    }));
+
+  // E o par recusado não deixa fantasma: o lado geral novo só nasce depois de o par ser aceito.
+  it("par recusado não cria o lado geral que ela digitou", () =>
+    withDb(async (db) => {
+      await semear();
+      await ligarPar(await idDe("queijo ralado"), "leite");
+      await expect(ligarPar(await idDe("leite"), "nome que nunca existiu")).rejects.toThrow();
+      const { count } = await db.from("ingredients")
+        .select("*", { count: "exact", head: true }).eq("canonical_name", "nome que nunca existiu");
+      expect(count).toBe(0);
     }));
 
   it("desligar apaga o par", () =>
@@ -104,6 +161,27 @@ describe("propor candidatos", () => {
       await naDespensa("batata inglesa");
       await ligarPar(await idDe("batata inglesa"), "batata");
       expect((await candidatosDePar()).some((x) => x.nome === "batata inglesa")).toBe(false);
+    }));
+
+  // I4 da revisão: a exclusão olhava só se o lado ELA TEM já tinha par. O inverso de um par
+  // confirmado continuava sendo proposto — e clicar em "Resolve" batia sempre no guarda de ciclo.
+  // Um cartão que só sabe recusar é uma pergunta que o app já respondeu sozinho.
+  it("o inverso de um par confirmado não é proposto", () =>
+    withDb(async (db) => {
+      await semear();
+      await naDespensa("batata inglesa");
+      await naDespensa("batata");
+      // Os DOIS lados precisam ser pedidos por alguma receita, senão o inverso nem seria
+      // candidato e o teste passaria sem provar nada.
+      const { data } = await db.from("recipes").select("id").eq("title", "Torta de couve-flor");
+      await db.from("recipe_ingredients").insert({
+        recipe_id: (data as { id: string }[])[0].id,
+        ingredient_id: await idDe("batata inglesa"),
+        optional: false,
+      });
+      await ligarPar(await idDe("batata inglesa"), "batata");
+      const nomes = (await candidatosDePar()).map((c) => `${c.nome}->${c.geral}`);
+      expect(nomes).not.toContain("batata->batata inglesa");
     }));
 
   it("ordena por semelhança decrescente", () =>

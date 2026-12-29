@@ -1,6 +1,21 @@
 import {
-  ArrowLeft, Ban, BookOpen, Check, CircleAlert, Link2, Moon, Pencil, Plus, Power,
-  Refrigerator, Search, SlidersHorizontal, Sun, TriangleAlert, X,
+  ArrowLeft,
+  ArrowLeftRight,
+  Ban,
+  BookOpen,
+  Check,
+  CircleAlert,
+  Link2,
+  Moon,
+  Pencil,
+  Plus,
+  Power,
+  Refrigerator,
+  Search,
+  SlidersHorizontal,
+  Sun,
+  TriangleAlert,
+  X,
 } from "lucide-react";
 
 /**
@@ -20,6 +35,9 @@ const MAPA = {
   lapis: Pencil,
   fechar: X,
   confirma: Check,
+  // A troca: ela tem com o que fazer, com outro nome. Duas setas, e não um ✓, porque ✓ é a
+  // resposta de quem tem o ingrediente que a receita nomeia.
+  troca: ArrowLeftRight,
   falta: TriangleAlert,
   nolist: Ban,
   busca: Search,

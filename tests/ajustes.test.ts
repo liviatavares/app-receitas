@@ -164,6 +164,32 @@ describe("trocasDaReceita", () => {
       );
     }));
 
+  // I1/I7 da revisão de 29/12/2026: quando o par resolve no sentido "ela tem o específico, a
+  // receita pede o geral", a classificação devolve TEM, e não "outro tipo". A contagem está
+  // certa — ela tem com o que fazer —, mas a linha dizia só "Você tem", sobre um ingrediente que
+  // ela NÃO tem com aquele nome. O nome do que ela vai pegar é a resposta que falta.
+  it("pede o lado geral e ela tem o específico: a troca também é dita", () =>
+    withDb(async (db) => {
+      await semear();
+      await ligarPar(await idDe("batata inglesa"), "batata");
+      const { error } = await db.from("pantry").insert({ ingredient_id: await idDe("batata inglesa") });
+      if (error) throw new Error(error.message);
+      const r = byTitle(await distances(), "Esfirra de batata");
+      expect(r.missing_names).not.toContain("batata");
+      expect(r.outro_tipo_names).not.toContain("batata");
+      expect(await trocasDaReceita(r.recipe_id)).toContainEqual(
+        { pede: "batata", tem: "batata inglesa" },
+      );
+    }));
+
+  it("o que ela tem pelo nome exato não vira troca", () =>
+    withDb(async () => {
+      await semear();
+      // `abóbora` está na despensa do cenário, com o nome que a receita usa.
+      const r = byTitle(await distances(), "Nhoque de abóbora");
+      expect((await trocasDaReceita(r.recipe_id)).map((t) => t.pede)).not.toContain("abóbora");
+    }));
+
   // O aviso da no-list e o da troca são canais DIFERENTES de propósito: `avisosDaReceita` tem de
   // continuar igual a `avisosDeNomes(no_list_hits)`, senão a home e a receita se contradizem.
   it("a troca não entra nos avisos da no-list", () =>
