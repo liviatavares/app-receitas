@@ -817,3 +817,63 @@ li > form + form {
     align-items: start;
   }
 }
+
+/* ---- Despensa e Ajustes ------------------------------------------------- */
+
+/* Painel: a superfície branca onde mora um formulário de adicionar. Os Ajustes
+   são três painéis empilhados; a despensa tem um só, acima da lista. */
+.painel {
+  padding: var(--espaco-16);
+  margin-bottom: var(--espaco-24);
+  background: var(--fundo-superficie);
+  border: 1px solid var(--borda-padrao);
+  border-radius: var(--raio-cartao);
+  box-shadow: var(--sombra);
+}
+.painel > h2:first-child {
+  margin-top: 0;
+}
+
+/* O aviso de uma ação ("Renomeei...", "Descartei...") é texto de sistema: fica
+   sobre a superfície sutil, acima de tudo, sem cor de alerta — a maioria é boa
+   notícia. */
+.aviso {
+  padding: var(--espaco-12) var(--espaco-16);
+  margin-bottom: var(--espaco-16);
+  background: var(--acao-sutil);
+  border-radius: var(--raio-campo);
+  font: var(--texto-apoio);
+  color: var(--acao-texto);
+}
+
+/* A lista de itens é uma GRADE, não uma coluna: no celular uma coluna, no
+   computador três. Num aparelho largo, 28 itens numa coluna só eram quatro
+   telas de rolagem para ver a despensa inteira. */
+.itens {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--espaco-8);
+}
+@media (min-width: 1024px) {
+  .itens {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* Dentro de uma coluna estreita a linha EMPILHA: nome em cima, controles
+   embaixo. Em linha, o nome comprido espremia o lápis e o X para fora do
+   cartão. `min-width: 0` é o que permite ao nome quebrar em vez de esticar a
+   grade — sem ele, um item comprido alarga a coluna e a página rola de lado. */
+.itens > .item {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: var(--espaco-8);
+  min-width: 0;
+}
+.nome-item {
+  font: var(--texto-corpo);
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

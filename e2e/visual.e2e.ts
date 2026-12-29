@@ -113,3 +113,52 @@ test("a faixa e os cartões não estouram o celular de 320", async ({ page }) =>
   expect(faixa.x + faixa.width).toBeLessThanOrEqual(321);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
+
+test("nome comprido na despensa não vaza do cartão nem empurra o lápis para fora", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/despensa");
+  await page.getByLabel("Ingrediente").fill("fermento biológico seco para pães caseiros");
+  await page.getByRole("button", { name: "Adicionar" }).click();
+  const linha = page.locator(".item", { hasText: "fermento biológico seco" });
+  await expect(linha).toHaveCount(1);
+  const caixa = (await linha.boundingBox())!;
+  const lapis = (await linha.getByRole("button", { name: /Renomear/ }).first().boundingBox())!;
+  expect(lapis.x + lapis.width).toBeLessThanOrEqual(caixa.x + caixa.width + 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    await page.evaluate(() => window.innerWidth),
+  );
+});
+
+test("despensa e ajustes vestem a faixa e a cor da própria página", async ({ page }) => {
+  for (const [rota, pagina] of [
+    ["/despensa", "despensa"],
+    ["/ajustes", "ajustes"],
+  ] as const) {
+    await page.goto(rota);
+    const faixa = page.locator(`main[data-pagina="${pagina}"] .faixa`);
+    await expect(faixa).toHaveCount(1);
+    const cor = await faixa.evaluate((e) => getComputedStyle(e).backgroundColor);
+    const daPagina = await faixa.evaluate(
+      (e, p) => getComputedStyle(e).getPropertyValue(`--pagina-${p}`).trim(),
+      pagina,
+    );
+    // O valor do token é hex e o computado é rgb(): comparo pelos três canais.
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(daPagina.slice(i, i + 2), 16));
+    expect(cor.replace(/\s/g, "")).toBe(`rgb(${r},${g},${b})`);
+  }
+});
+
+test("no computador as linhas da despensa ficam lado a lado, não numa coluna só", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/despensa");
+  const itens = page.locator("main .item");
+  expect(await itens.count()).toBeGreaterThan(1);
+  const primeira = (await itens.nth(0).boundingBox())!;
+  const segunda = (await itens.nth(1).boundingBox())!;
+  expect(Math.abs(primeira.y - segunda.y)).toBeLessThan(2);
+  expect(segunda.x).toBeGreaterThan(primeira.x);
+});

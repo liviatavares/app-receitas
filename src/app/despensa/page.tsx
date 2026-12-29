@@ -105,46 +105,60 @@ export default async function Despensa({
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 
   return (
-    <main>
-      <h1>Despensa</h1>
-      {aviso && <p role="status">{aviso}</p>}
-      <SeletorIngrediente
-        acoes={acoes}
-        sugestoes={(ingredientes.data ?? []).map((i) => i.canonical_name as string)}
-        comQuantidade
-      />
-      <h2>No momento ({lista.length})</h2>
-      {lista.length === 0 ? (
-        <p>Nada por aqui ainda. Adicione o que tem em casa.</p>
-      ) : (
-        <ul>
-          {lista.map((i) => (
-            <li key={i.id} className="item">
-              {/* A anotacao nao aparece mais ao lado do nome: ela E o valor do campo abaixo.
-                  Mostrar nos dois lugares faria a mesma coisa duas vezes, e a versao so-leitura
-                  ficaria velha enquanto o campo estivesse preenchido com outra coisa. */}
-              <span>{i.nome}</span>
-              <form action={salvarQuantidade}>
-                <input type="hidden" name="ingredient_id" value={i.id} />
-                <input
-                  name="quantidade"
-                  defaultValue={i.anotacao ?? ""}
-                  placeholder="quanto tem"
-                  aria-label={`Quantidade de ${i.nome}`}
-                />
-                <button type="submit">Salvar</button>
-              </form>
-              <RenomearIngrediente id={i.id} nome={i.nome} acao={renomear} />
-              <form action={remover}>
-                <input type="hidden" name="ingredient_id" value={i.id} />
-                <button type="submit" aria-label={`Remover ${i.nome}`}>
-                  Remover
-                </button>
-              </form>
-            </li>
-          ))}
-        </ul>
+    <main data-pagina="despensa">
+      <header className="faixa">
+        <h1>Despensa</h1>
+        <p>O que você tem em casa agora. É esta lista que decide quais receitas dá pra fazer.</p>
+      </header>
+      {aviso && (
+        <p role="status" className="aviso">
+          {aviso}
+        </p>
       )}
+      <section className="painel">
+        <h2>Guardar o que chegou</h2>
+        <SeletorIngrediente
+          acoes={acoes}
+          sugestoes={(ingredientes.data ?? []).map((i) => i.canonical_name as string)}
+          comQuantidade
+        />
+      </section>
+      <section className="grupo">
+        <h2>
+          Em casa agora <span className="contagem">{lista.length}</span>
+        </h2>
+        {lista.length === 0 ? (
+          <p className="vazio">Nada por aqui ainda. Guarde o que tem em casa.</p>
+        ) : (
+          <ul className="itens">
+            {lista.map((i) => (
+              <li key={i.id} className="item">
+                {/* A anotacao nao aparece mais ao lado do nome: ela E o valor do campo abaixo.
+                    Mostrar nos dois lugares faria a mesma coisa duas vezes, e a versao so-leitura
+                    ficaria velha enquanto o campo estivesse preenchido com outra coisa. */}
+                <span className="nome-item">{i.nome}</span>
+                <form action={salvarQuantidade}>
+                  <input type="hidden" name="ingredient_id" value={i.id} />
+                  <input
+                    name="quantidade"
+                    defaultValue={i.anotacao ?? ""}
+                    placeholder="quanto tem"
+                    aria-label={`Quantidade de ${i.nome}`}
+                  />
+                  <button type="submit">Salvar</button>
+                </form>
+                <RenomearIngrediente id={i.id} nome={i.nome} acao={renomear} />
+                <form action={remover}>
+                  <input type="hidden" name="ingredient_id" value={i.id} />
+                  <button type="submit" aria-label={`Remover ${i.nome}`}>
+                    Remover
+                  </button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </main>
   );
 }

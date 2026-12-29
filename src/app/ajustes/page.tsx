@@ -119,12 +119,12 @@ function Lista({
   renomear: (f: FormData) => Promise<void>;
   vazio: string;
 }) {
-  if (itens.length === 0) return <p>{vazio}</p>;
+  if (itens.length === 0) return <p className="vazio">{vazio}</p>;
   return (
-    <ul>
+    <ul className="itens">
       {itens.map((i) => (
         <li key={i.id} className="item">
-          <span>{i.nome}</span>
+          <span className="nome-item">{i.nome}</span>
           <RenomearIngrediente id={i.id} nome={i.nome} acao={renomear} />
           <form action={acao}>
             <input type="hidden" name="ingredient_id" value={i.id} />
@@ -153,12 +153,21 @@ export default async function Ajustes({
   const sugestoes = (ingredientes.data ?? []).map((i) => i.canonical_name as string);
 
   return (
-    <main>
-      <h1>Ajustes</h1>
-      {aviso && <p role="status">{aviso}</p>}
+    <main data-pagina="ajustes">
+      <header className="faixa">
+        <h1>Ajustes</h1>
+        <p>As duas listas que mudam como o app lê as suas receitas.</p>
+      </header>
+      {aviso && (
+        <p role="status" className="aviso">
+          {aviso}
+        </p>
+      )}
 
-      <section>
-        <h2>Básicos presumidos ({basicos.length})</h2>
+      <section className="painel">
+        <h2>
+          Básicos presumidos <span className="contagem">{basicos.length}</span>
+        </h2>
         <p>
           Coisas que o app trata como se sempre houvesse na cozinha: não contam como faltantes.
           É uma lista de nomes, não uma categoria: tirar um item daqui faz ele voltar a contar como faltante, a não ser que esteja na despensa.
@@ -172,8 +181,10 @@ export default async function Ajustes({
         <Lista itens={basicos} acao={tirarBasico} renomear={renomear} vazio="Nenhum básico presumido." />
       </section>
 
-      <section>
-        <h2>No-list ({noList.length})</h2>
+      <section className="painel">
+        <h2>
+          No-list <span className="contagem">{noList.length}</span>
+        </h2>
         <p>
           Coisas que você não quer comer. Nas suas receitas salvas elas só aparecem como aviso
           (&ldquo;contém coentro&rdquo;): a receita continua na lista.
