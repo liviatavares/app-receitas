@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/supabase/db";
-import { avisosDaReceita } from "@/lib/avisos";
+import { avisosDaReceita, trocasDeNomes } from "@/lib/avisos";
 import type { Linha } from "@/lib/ranking";
 import Icone from "@/components/Icone";
 import { passosDoPreparo } from "@/lib/passos";
@@ -63,6 +63,11 @@ export default async function Receita(
   // própria, o cartão poderia dizer "falta leite" e a receita dizer que você tem.
   const linha = ((dist.data ?? []) as Linha[]).find((r) => r.recipe_id === id);
   const faltantes = new Set(linha?.missing_names ?? []);
+  // O terceiro estado: ela TEM com o que fazer, só não o nome exato. Por ingrediente, porque é
+  // na linha do ingrediente que ela olha quando está de pé na cozinha.
+  const cobertoPor = new Map(
+    (await trocasDeNomes(linha?.outro_tipo_names ?? [])).map((t) => [t.pede, t.tem]),
+  );
 
   const lista = ((itens.data ?? []) as unknown as Ingrediente[]).sort((a, b) =>
     a.ingredients.canonical_name.localeCompare(b.ingredients.canonical_name, "pt-BR"),
@@ -258,6 +263,11 @@ export default async function Receita(
                       <Icone nome="confirma" /> Você tem
                     </p>
                   ))}
+                {/* NÃO é `role="status"`: é estado da página no carregamento, não atualização —
+                    mesma razão que fez o aviso do bloco de edição virar `<p>` simples. */}
+                {cobertoPor.has(nome) && (
+                  <small className="troca">você tem {cobertoPor.get(nome)} no lugar</small>
+                )}
                 <form action={salvar}>
                   <input type="hidden" name="ingredient_id" value={i.ingredient_id} />
                   <input

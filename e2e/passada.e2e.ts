@@ -227,6 +227,14 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   // A prova de origem tem de parecer link (o reset de CSS do template apagava o sublinhado).
   await expect(page.getByRole("link", { name: "Ver vídeo original" })).toHaveCSS("text-decoration-line", "underline");
 
+  // O terceiro estado, ANTES de qualquer mutação desta passada: a receita pede `queijo parmesão`,
+  // a despensa tem `queijo`, e o par semeado diz que um resolve o outro. A linha do ingrediente
+  // tem de dizer QUAL item cobre — "Você tem" sozinho não responde o que ela vai pegar.
+  const linhaParmesao = page.locator("li").filter({
+    has: page.getByLabel("Texto de queijo parmesão", { exact: true }) });
+  await expect(linhaParmesao.locator("small")).toHaveText("você tem queijo no lugar");
+  await expect(linhaParmesao.getByText("Falta em casa")).toHaveCount(0);
+
   // Ligar uma etiqueta à mão: o botão vira aria-pressed.
   const etiqueta = page.getByRole("button", { name: "janta" });
   const antes = await etiqueta.getAttribute("aria-pressed");
@@ -243,6 +251,10 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   await campoQueijo.fill(valor);
   // Cada ingrediente é um formulário próprio: o Salvar tem de ser o da linha dele.
   await page.locator("li").filter({ has: campoQueijo }).getByRole("button", { name: "Salvar" }).click();
+  // Duas afirmações diferentes, e as duas importam: esta diz que o redirect da action já volta com
+  // o valor novo (sem ela, um `reload` disparado antes da resposta mediria o nada), e a de baixo
+  // diz que o valor sobreviveu ao recarregar.
+  await expect(campoQueijo).toHaveValue(valor);
   await page.reload();
   await expect(page.getByLabel("Texto de queijo", { exact: true })).toHaveValue(valor);
 

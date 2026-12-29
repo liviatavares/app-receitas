@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { withDb, seedCenario, distances, byTitle, idDe } from "./helpers/db";
+import { withDb, seedCenario, seedParaPares, distances, byTitle, idDe } from "./helpers/db";
 import { getDb } from "@/lib/supabase/db";
 import { createIngredient } from "@/lib/ingredients";
-import { avisosDaReceita, avisosDeNomes } from "@/lib/avisos";
+import { avisosDaReceita, avisosDeNomes, trocasDaReceita } from "@/lib/avisos";
+import { ligarPar } from "@/lib/conta-como";
 import {
   adicionarBasico,
   adicionarNoList,
@@ -116,5 +117,63 @@ describe("ajustes", () => {
 
       expect(await criarNovoBasico("Louro")).toEqual({ ok: true });
       expect(await ehBasico(await idDe("louro"))).toBe(true);
+    }));
+});
+
+/**
+ * A troca que a receita mostra: QUAL item da casa cobre o que a receita pede. `recipe_distances`
+ * sabe que houve troca (`outro_tipo_names`), mas não quem cobriu — e é o nome de quem cobriu que
+ * responde a pergunta dela na frente do fogão.
+ */
+describe("trocasDaReceita", () => {
+  const semear = async () => {
+    await seedCenario();
+    await seedParaPares();
+  };
+
+  it("a receita que tem outro tipo diz qual item da casa cobre", () =>
+    withDb(async (db) => {
+      await semear();
+      // Pede `queijo parmesão`, tem `queijo ralado`, os dois contando como `queijo`.
+      await ligarPar(await idDe("queijo ralado"), "queijo");
+      await ligarPar(await idDe("queijo parmesão"), "queijo");
+      const { error } = await db.from("pantry").insert({ ingredient_id: await idDe("queijo ralado") });
+      if (error) throw new Error(error.message);
+      const r = byTitle(await distances(), "Torta de couve-flor");
+      expect(await trocasDaReceita(r.recipe_id)).toEqual([
+        { pede: "queijo parmesão", tem: "queijo ralado" },
+      ]);
+    }));
+
+  it("sem par nenhum, nenhuma troca", () =>
+    withDb(async () => {
+      await semear();
+      const r = byTitle(await distances(), "Torta de couve-flor");
+      expect(await trocasDaReceita(r.recipe_id)).toEqual([]);
+    }));
+
+  it("o lado geral na despensa também é a troca que ela vai usar", () =>
+    withDb(async (db) => {
+      await semear();
+      await ligarPar(await idDe("açúcar refinado"), "açúcar");
+      const { error } = await db.from("pantry").insert({ ingredient_id: await idDe("açúcar") });
+      if (error) throw new Error(error.message);
+      const r = byTitle(await distances(), "Pudim");
+      expect(await trocasDaReceita(r.recipe_id)).toContainEqual(
+        { pede: "açúcar refinado", tem: "açúcar" },
+      );
+    }));
+
+  // O aviso da no-list e o da troca são canais DIFERENTES de propósito: `avisosDaReceita` tem de
+  // continuar igual a `avisosDeNomes(no_list_hits)`, senão a home e a receita se contradizem.
+  it("a troca não entra nos avisos da no-list", () =>
+    withDb(async (db) => {
+      await semear();
+      await ligarPar(await idDe("queijo ralado"), "queijo");
+      await ligarPar(await idDe("queijo parmesão"), "queijo");
+      const { error } = await db.from("pantry").insert({ ingredient_id: await idDe("queijo ralado") });
+      if (error) throw new Error(error.message);
+      const r = byTitle(await distances(), "Torta de couve-flor");
+      expect(await avisosDaReceita(r.recipe_id)).toEqual(avisosDeNomes(r.no_list_hits));
     }));
 });

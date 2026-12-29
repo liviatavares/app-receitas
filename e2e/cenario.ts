@@ -54,7 +54,10 @@ const RECEITAS = [
   {
     url: VIDEO_INCOMPLETA, title: "Arroz de forno com queijo", status: "incomplete",
     servings: null, plat: "tiktok", inst: null,
-    ings: [["arroz", "2 xícaras de arroz cozido"], ["queijo", null]],
+    // `queijo parmesão` está aqui para o terceiro estado ter o que mostrar: a despensa tem
+    // `queijo`, e o par semeado abaixo diz que parmesão conta como queijo.
+    ings: [["arroz", "2 xícaras de arroz cozido"], ["queijo", null],
+           ["queijo parmesão", "queijo parmesão ralado na hora"]],
     tags: ["almoço"],
   },
   {
@@ -82,7 +85,8 @@ const DESPENSA: [string, string | null][] = [
 ];
 
 const INGREDIENTES = ["frango", "arroz", "leite de coco", "curry em pó", "tomate", "queijo",
-                      "macarrão", "ovo", "manjericão", "bacon", "cenoura", "grão-de-bico"];
+                      "macarrão", "ovo", "manjericão", "bacon", "cenoura", "grão-de-bico",
+                      "queijo parmesão"];
 
 export async function semear() {
   if (!SERVICE) throw new Error("SUPABASE_SERVICE_ROLE_KEY ausente: rode `npm run test:env`.");
@@ -127,6 +131,12 @@ export async function semear() {
     "return=minimal,resolution=merge-duplicates");
   await rest("POST", "/no_list", [{ ingredient_id: ing["bacon"] }],
     "return=minimal,resolution=ignore-duplicates");
+
+  // O par confirmado: `queijo parmesão` conta como `queijo`. Com `queijo` na despensa, a receita
+  // que pede parmesão cai no terceiro estado — tem com o que fazer, só não o nome exato.
+  await rest("POST", "/conta_como?on_conflict=ingredient_id",
+    [{ ingredient_id: ing["queijo parmesão"], geral_id: ing["queijo"] }],
+    "return=minimal,resolution=merge-duplicates");
 
   const naFila = [NA_FILA, "https://tiktok.com/@cozinha/video/666", FALHADA_NA_FILA]
     .map((u) => `"${u}"`).join(",");

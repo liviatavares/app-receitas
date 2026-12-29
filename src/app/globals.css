@@ -1098,3 +1098,10 @@ main.login h1 {
 .par-a-mao button {
   justify-self: start;
 }
+
+/* A troca, na linha do ingrediente: ela TEM com o que fazer, só não o nome exato. Apoio, e não
+ * selo, porque a resposta principal daquela linha já é "Você tem" — isto diz com o quê. */
+.ingrediente .troca {
+  font: var(--texto-apoio);
+  color: var(--texto-secundario);
+}
