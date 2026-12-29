@@ -217,6 +217,18 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   await page.reload();
   await expect(page.getByLabel("Texto de arroz", { exact: true })).toHaveValue(antesArroz);
 
+  // O bloco de edição do texto da receita: um Salvar para os três campos. Vem ANTES de colar a
+  // transcrição de propósito — depois de colar a receita fica `pending` e o bloco passa a exibir
+  // o aviso de "ainda vai ser lida pelo worker", que é outro caso.
+  const marca = `Mistura e leva ao forno (${Date.now()}).`;
+  await page.getByLabel("Modo de preparo", { exact: true }).fill(marca);
+  await page.getByLabel("Porções", { exact: true }).fill("4");
+  await page.getByRole("button", { name: "Salvar a receita" }).click();
+  await page.reload();
+  await expect(page.getByLabel("Modo de preparo", { exact: true })).toHaveValue(marca);
+  await expect(page.getByLabel("Porções", { exact: true })).toHaveValue("4");
+  await expect(page.getByLabel("Título", { exact: true })).toHaveValue("Arroz de forno com queijo");
+
   // Colar transcrição: vai para a fila do worker, não vira receita na hora.
   await page.getByLabel("Transcrição").fill("bate o ovo, mistura com o arroz, leva ao forno");
   await page.getByRole("button", { name: "Enviar transcrição" }).click();

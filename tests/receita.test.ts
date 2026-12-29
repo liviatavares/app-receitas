@@ -7,6 +7,7 @@ import {
   confirmarApelidoNaReceita,
   criarNovoNaReceita,
   editarIngrediente,
+  editarReceita,
   removerIngrediente,
 } from "@/app/receita/[id]/actions";
 import { byTitle, distances, idDaTag, idDe, seedCenario, withDb } from "./helpers/db";
@@ -276,5 +277,75 @@ describe("receita: adicionar ingrediente (mesmos três caminhos)", () => {
       const r = await curry();
       await criarNovoNaReceita(r, "leite cco");
       expect((await linha(r, await idDe("leite cco")))!.source).toBe("manual");
+    }));
+});
+
+describe("receita: editar o texto da receita", () => {
+  it("salva título, preparo e porções de uma vez, e carimba uma vez só", () =>
+    withDb(async () => {
+      await seedCenario();
+      const r = await curry();
+      await editarReceita(r, { title: "Curry de grão-de-bico da Lívia", instructions: "refoga e cozinha", servings: "4" });
+      const { data } = await getDb().from("recipes").select("title, instructions, servings, manual_edit_at").eq("id", r).single();
+      expect(data).toMatchObject({
+        title: "Curry de grão-de-bico da Lívia", instructions: "refoga e cozinha", servings: 4,
+      });
+      expect(data!.manual_edit_at).not.toBeNull();
+    }));
+
+  it("salvar sem mudar nada não carimba", () =>
+    withDb(async () => {
+      await seedCenario();
+      const r = await curry();
+      await editarReceita(r, { title: "Curry de grão-de-bico" });
+      expect(await carimbo(r)).toBeNull();
+    }));
+
+  it("título em branco é recusado, e nada mais do formulário é salvo", () =>
+    withDb(async () => {
+      await seedCenario();
+      const r = await curry();
+      await expect(editarReceita(r, { title: "   ", instructions: "não deve entrar" })).rejects.toThrow(/título/i);
+      const { data } = await getDb().from("recipes").select("title, instructions").eq("id", r).single();
+      expect(data).toMatchObject({ title: "Curry de grão-de-bico", instructions: null });
+    }));
+
+  // Review Focus 4: valida tudo antes de escrever qualquer coisa.
+  it("porções não inteira é recusada, e o título do mesmo formulário não fica salvo", () =>
+    withDb(async () => {
+      await seedCenario();
+      const r = await curry();
+      await expect(editarReceita(r, { title: "Outro nome", servings: "2 a 3" })).rejects.toThrow(/porç/i);
+      expect((await getDb().from("recipes").select("title").eq("id", r).single()).data!.title)
+        .toBe("Curry de grão-de-bico");
+    }));
+
+  // Review Focus 5: null, nunca '' — senão a receita nunca mais vira complete.
+  it("esvaziar o modo de preparo grava null", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const r = await curry();
+      await db.from("recipes").update({ instructions: "texto velho" }).eq("id", r);
+      await editarReceita(r, { instructions: "   " });
+      expect((await db.from("recipes").select("instructions").eq("id", r).single()).data!.instructions).toBeNull();
+    }));
+
+  it("salvar recalcula o selo: receita sem preparo que ganha preparo vira complete", () =>
+    withDb(async () => {
+      await seedCenario();
+      const r = await curry();
+      expect((await receita(r)).status).toBe("complete"); // o seed mente; o salvar conserta
+      await editarReceita(r, { instructions: "refoga e cozinha" });
+      expect((await receita(r)).status).toBe("complete");
+      await editarReceita(r, { instructions: "" });
+      expect((await receita(r)).status).toBe("incomplete");
+    }));
+
+  it("remover o último ingrediente também recalcula o selo", () =>
+    withDb(async () => {
+      await seedCenario();
+      const r = byTitle(await distances(), "Omelete de espinafre").recipe_id;
+      for (const n of ["espinafre", "ovo"]) await removerIngrediente(r, await idDe(n));
+      expect((await receita(r)).status).toBe("incomplete");
     }));
 });

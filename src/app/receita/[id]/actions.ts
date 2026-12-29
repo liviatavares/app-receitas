@@ -35,11 +35,68 @@ const vazioViraNull = (s: string | null) => (s?.trim() ? s.trim() : null);
  * Carimba a receita como curada à mão. O worker (plano 2) não mexe em etiquetas
  * nem ingredientes de receita com este carimbo: uma linha apagada não registra
  * intenção, o carimbo por receita é que registra (docs/contrato-worker.md).
+ *
+ * E recalcula o selo, aqui e não em cada chamador: três dos quatro mexem nas entradas do
+ * status (as linhas de `recipe_ingredients` ou o modo de preparo), e **esquecer um caminho é
+ * a falha que este projeto já teve duas vezes** — é a mesma escolha do trigger da carne. O
+ * preço é que `alternarEtiqueta` ganha um recálculo que não muda nada, porque etiqueta não
+ * entra no status: uma chamada a mais contra não haver caminho esquecido.
  */
 async function carimbar(recipeId: string): Promise<void> {
   const { error } = await getDb()
     .from("recipes").update({ manual_edit_at: new Date().toISOString() }).eq("id", recipeId);
   if (error) throw new Error(`Não consegui registrar a edição: ${error.message}`);
+  const { error: eStatus } = await getDb().rpc("recalcular_status", { r: recipeId });
+  if (eStatus) throw new Error(`Não consegui recalcular o selo da receita: ${eStatus.message}`);
+}
+
+export type CamposReceita = {
+  title?: string;
+  instructions?: string | null;
+  servings?: string | number | null;
+};
+
+/**
+ * Título, modo de preparo e porções num "Salvar" só: para quem edita, os três são o texto da
+ * mesma receita. Os três são validados ANTES de qualquer leitura ou escrita, porque recusar no
+ * meio salvaria o formulário pela metade — o título entraria e as porções não, e a tela diria
+ * que recusou.
+ *
+ * Fora isso é o formato de `editarIngrediente`, que é o padrão do projeto: lê o que está
+ * gravado, monta só o que difere, e se nada difere não escreve nem carimba.
+ */
+export async function editarReceita(recipeId: string, campos: CamposReceita): Promise<void> {
+  let title: string | undefined;
+  if (campos.title !== undefined) {
+    title = campos.title.trim();
+    if (!title) {
+      throw new Error("O título não pode ficar em branco: é ele que aparece na lista de receitas.");
+    }
+  }
+  let servings: number | null | undefined;
+  if (campos.servings !== undefined) {
+    const s = campos.servings === null ? "" : String(campos.servings).trim();
+    if (!s) servings = null;
+    else if (/^\d+$/.test(s)) servings = Number(s);
+    else throw new Error(`Porções precisa ser um número inteiro: "${s}".`);
+  }
+  const instructions = campos.instructions === undefined ? undefined : vazioViraNull(campos.instructions);
+
+  const db = getDb();
+  const { data: atual, error: e1 } = await db
+    .from("recipes").select("title, instructions, servings").eq("id", recipeId).maybeSingle();
+  if (e1) throw new Error(`Não consegui ler a receita: ${e1.message}`);
+  if (!atual) throw new Error("Essa receita não existe.");
+
+  const mudanca: Record<string, unknown> = {};
+  if (title !== undefined && title !== atual.title) mudanca.title = title;
+  if (instructions !== undefined && instructions !== atual.instructions) mudanca.instructions = instructions;
+  if (servings !== undefined && servings !== atual.servings) mudanca.servings = servings;
+  if (Object.keys(mudanca).length === 0) return;
+
+  const { error: e2 } = await db.from("recipes").update(mudanca).eq("id", recipeId);
+  if (e2) throw new Error(`Não consegui salvar a receita: ${e2.message}`);
+  await carimbar(recipeId);
 }
 
 /**

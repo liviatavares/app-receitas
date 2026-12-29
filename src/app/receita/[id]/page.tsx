@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/supabase/db";
 import { avisosDaReceita } from "@/lib/avisos";
@@ -11,6 +11,7 @@ import {
   confirmarApelidoNaReceita,
   criarNovoNaReceita,
   editarIngrediente,
+  editarReceita,
   removerIngrediente,
 } from "./actions";
 
@@ -25,13 +26,19 @@ type Ingrediente = {
   ingredients: { canonical_name: string };
 };
 
-export default async function Receita({ params }: { params: Promise<{ id: string }> }) {
+export default async function Receita(
+  { params, searchParams }: {
+    params: Promise<{ id: string }>;
+    searchParams: Promise<{ aviso?: string }>;
+  },
+) {
   const { id } = await params;
+  const { aviso } = await searchParams;
   const caminho = `/receita/${id}`;
   const db = getDb();
 
   const { data: receita, error } = await db
-    .from("recipes").select("id, title, source_url, instructions, status").eq("id", id).maybeSingle();
+    .from("recipes").select("id, title, source_url, instructions, servings, status").eq("id", id).maybeSingle();
   if (error) throw new Error(`receita: ${error.message}`);
   if (!receita) notFound();
 
@@ -84,6 +91,22 @@ export default async function Receita({ params }: { params: Promise<{ id: string
     });
     revalidatePath(caminho);
   }
+  async function salvarReceita(formData: FormData) {
+    "use server";
+    try {
+      await editarReceita(id, {
+        title: String(formData.get("title") ?? ""),
+        instructions: String(formData.get("instructions") ?? ""),
+        servings: String(formData.get("servings") ?? ""),
+      });
+    } catch (e) {
+      // `redirect` lança, então tem de ficar fora do `try` — e o catch é o fora. É por aqui que
+      // a razão da recusa chega à tela em vez de virar tela de erro do Next.
+      redirect(`${caminho}?aviso=${encodeURIComponent((e as Error).message)}`);
+    }
+    revalidatePath(caminho);
+    revalidatePath("/");
+  }
   async function remover(formData: FormData) {
     "use server";
     await removerIngrediente(id, String(formData.get("ingredient_id")));
@@ -106,6 +129,7 @@ export default async function Receita({ params }: { params: Promise<{ id: string
     <main>
       <p><Link href="/">← Receitas</Link></p>
       <h1>{receita.title}</h1>
+      {aviso && <p role="status">{aviso}</p>}
 
       {/* Prova de origem de todo campo extraído: fica sempre visível. */}
       <p>
@@ -115,6 +139,35 @@ export default async function Receita({ params }: { params: Promise<{ id: string
       {receita.status === "incomplete" && <p role="status">⚠ faltam quantidades — ver vídeo</p>}
       {receita.status === "pending" && <p role="status">Na fila de extração.</p>}
       {avisos.length > 0 && <p>⚠ {avisos.join(", ")}</p>}
+
+      <section>
+        <h2>Editar a receita</h2>
+        {(receita.status === "pending" || receita.status === "processing" || lista.length === 0) && (
+          <p role="status">
+            Esta receita ainda vai ser lida pelo worker. Se você salvar agora, ele passa a só
+            preencher campo vazio e não insere mais nenhum ingrediente — cole a transcrição e
+            espere a extração, ou salve sabendo disso.
+          </p>
+        )}
+        <form action={salvarReceita}>
+          <p>
+            <input name="title" aria-label="Título" defaultValue={receita.title} required />
+          </p>
+          <p>
+            <textarea name="instructions" aria-label="Modo de preparo" rows={8}
+              defaultValue={receita.instructions ?? ""} />
+          </p>
+          <p>
+            <input name="servings" aria-label="Porções" inputMode="numeric"
+              defaultValue={receita.servings ?? ""} />
+          </p>
+          <button type="submit">Salvar a receita</button>
+        </form>
+        <small>
+          Campo que você deixar em branco volta a ficar vazio, e o worker pode preenchê-lo de novo
+          numa próxima extração.
+        </small>
+      </section>
 
       <section>
         <h2>Etiquetas</h2>
@@ -175,15 +228,6 @@ export default async function Receita({ params }: { params: Promise<{ id: string
         </ul>
         <h3>Adicionar ingrediente</h3>
         <SeletorIngrediente acoes={acoes} sugestoes={(ingredientes.data ?? []).map((i) => i.canonical_name as string)} />
-      </section>
-
-      <section>
-        <h2>Modo de preparo</h2>
-        {receita.instructions ? (
-          <p className="preparo">{receita.instructions}</p>
-        ) : (
-          <p>Sem modo de preparo extraído.</p>
-        )}
       </section>
 
       <section>
