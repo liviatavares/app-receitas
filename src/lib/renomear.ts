@@ -55,7 +55,27 @@ export async function renomearIngrediente(
   const achados = await resolveIngredient(nome);
   const dono = achados.length === 1 && achados[0].similarity === 1 ? achados[0] : null;
 
-  if (dono?.ingredient_id === ingredientId) return { tipo: "sem_mudanca" };
+  // O proprio ingrediente, por dois caminhos diferentes que exigem respostas diferentes:
+  //
+  // - MESMA chave normalizada, texto diferente: e correcao de acento ou plural ("acucar" ->
+  //   "açúcar", "jabuticabas" -> "jabuticaba"). Grava. Parar aqui recusava a correcao mais comum
+  //   de todas — a do nome que o modelo transcreveu errado — dizendo "Esse ja e o nome.". E e
+  //   seguro: a chave nao muda, entao nenhum indice unico pode ser violado.
+  // - Chave DIFERENTE: o casamento veio por apelido do proprio ingrediente ("tomatinho" para
+  //   "tomate"). Nao e correcao de grafia, e o nome dele por outro nome. Nada muda.
+  //
+  // Quem decide e `normalize_ingredient`, no banco, porque e a unica fonte do que conta como "mesmo
+  // nome" neste projeto. Reescrever a regra aqui seria regra escrita duas vezes.
+  if (dono?.ingredient_id === ingredientId) {
+    const gravado = await nomeGravado(ingredientId);
+    if (nome === gravado) return { tipo: "sem_mudanca" };
+    const [chaveNova, chaveAtual] = await Promise.all([
+      normalizar(nome),
+      normalizar(gravado ?? ""),
+    ]);
+    if (chaveNova !== chaveAtual) return { tipo: "sem_mudanca" };
+    return gravarNome(ingredientId, nome);
+  }
   if (dono) {
     const descartado = await fundirIngrediente(ingredientId, dono.ingredient_id);
     return { tipo: "fundido", nome: dono.canonical_name, descartado };
@@ -63,9 +83,36 @@ export async function renomearIngrediente(
 
   // Nem zero linhas nem candidatos aproximados são colisão: o índice único é sobre a forma
   // normalizada EXATA, então um nome só parecido grava sem conflito.
-  const { error } = await getDb()
-    .from("ingredients").update({ canonical_name: nome }).eq("id", ingredientId);
+  return gravarNome(ingredientId, nome);
+}
+
+/** A forma normalizada, pedida ao BANCO: `normalize_ingredient` e a unica fonte de "mesmo nome". */
+async function normalizar(t: string): Promise<string> {
+  const { data, error } = await getDb().rpc("normalize_ingredient", { t });
+  if (error) throw new Error(`normalize_ingredient: ${error.message}`);
+  return data as string;
+}
+
+async function nomeGravado(ingredientId: string): Promise<string | null> {
+  const { data, error } = await getDb()
+    .from("ingredients").select("canonical_name").eq("id", ingredientId).maybeSingle();
   if (error) throw new Error(`renomearIngrediente: ${error.message}`);
+  return (data as { canonical_name: string } | null)?.canonical_name ?? null;
+}
+
+/**
+ * O `.select` nao e zelo: um `update` que nao casa com NENHUMA linha nao e erro no Postgres, entao
+ * sem ele a tela diria "Agora e X, em todo o app" sobre zero linhas. Alcancavel de verdade — uma
+ * segunda aba, ou o botao voltar, sobre uma linha cujo ingrediente uma fusao ja apagou — e tambem
+ * o que acontece sob RLS, onde foi MEDIDO neste projeto que escrita barrada devolve zero linhas
+ * sem erro. Mesma guarda que `editarQuantidade`.
+ */
+async function gravarNome(ingredientId: string, nome: string): Promise<ResultadoRenomear> {
+  const { data, error } = await getDb()
+    .from("ingredients").update({ canonical_name: nome }).eq("id", ingredientId)
+    .select("id");
+  if (error) throw new Error(`renomearIngrediente: ${error.message}`);
+  if ((data ?? []).length === 0) throw new Error("Esse ingrediente não existe mais.");
   return { tipo: "renomeado", nome };
 }
 

@@ -32,6 +32,18 @@ function numero(q: string | number | null): number | null {
 const vazioViraNull = (s: string | null) => (s?.trim() ? s.trim() : null);
 
 /**
+ * O `<textarea>` manda a quebra de linha como CRLF — e o que o HTML manda fazer — enquanto o worker
+ * grava LF. Sem normalizar, comparar o texto cru via diferenca em TODO salvar, e entao um "Salvar a
+ * receita" que nao mudou nada regravava o preparo e CARIMBAVA a receita. O carimbo fecha
+ * `pode_inserir`: o worker para de inserir ingrediente naquela receita, que e justamente o que o
+ * aviso da tela existe para tornar deliberado.
+ *
+ * Medido no banco dela: a unica receita salva por este formulario tinha um CR gravado; nenhuma das
+ * outras tinha.
+ */
+const umaQuebraSo = (s: string) => s.replace(/\r\n/g, "\n");
+
+/**
  * Carimba a receita como curada à mão. O worker (plano 2) não mexe em etiquetas
  * nem ingredientes de receita com este carimbo: uma linha apagada não registra
  * intenção, o carimbo por receita é que registra (docs/contrato-worker.md).
@@ -80,7 +92,10 @@ export async function editarReceita(recipeId: string, campos: CamposReceita): Pr
     else if (/^\d+$/.test(s)) servings = Number(s);
     else throw new Error(`Porções precisa ser um número inteiro: "${s}".`);
   }
-  const instructions = campos.instructions === undefined ? undefined : vazioViraNull(campos.instructions);
+  const instructions =
+    campos.instructions === undefined
+      ? undefined
+      : vazioViraNull(campos.instructions === null ? null : umaQuebraSo(campos.instructions));
 
   const db = getDb();
   const { data: atual, error: e1 } = await db

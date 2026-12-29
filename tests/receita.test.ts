@@ -382,3 +382,27 @@ describe("receita: renomear o ingrediente de dentro dela", () => {
       expect(await linha(r, novo)).toMatchObject({ raw_text: "1 xícara", source: "manual" });
     }));
 });
+
+describe("receita: o salvar que não muda nada não carimba", () => {
+  // Achado da revisao de ramo inteiro, e MEDIDO no banco dela: `Arroz de forno com queijo` — a
+  // unica receita salva pelo formulario do navegador — tinha um CR na posicao 41, e nenhuma das
+  // semeadas tinha. O <textarea> manda a quebra de linha como CRLF; o worker grava LF. Comparando
+  // texto cru, o primeiro salvar SEMPRE via diferenca, carimbava a receita e com isso fechava
+  // `pode_inserir` — o worker parava de inserir ingrediente nela, que e exatamente o que o aviso
+  // da tela existe para tornar deliberado.
+  it("salvar o mesmo preparo com a quebra de linha do navegador não carimba a receita", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const r = await curry();
+      await editarReceita(r, { instructions: "Passo um.\nPasso dois." });
+      await db.from("recipes").update({ manual_edit_at: null }).eq("id", r);
+
+      await editarReceita(r, { instructions: "Passo um.\r\nPasso dois." });
+
+      const { data } = await db.from("recipes")
+        .select("manual_edit_at, instructions").eq("id", r).single();
+      expect(data!.manual_edit_at).toBeNull();
+      // E o que fica gravado e LF, nunca CRLF: senao `passosDoPreparo` levaria o \r no passo.
+      expect(data!.instructions).toBe("Passo um.\nPasso dois.");
+    }));
+});

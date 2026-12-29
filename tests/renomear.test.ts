@@ -81,6 +81,42 @@ describe("renomear ingrediente", () => {
       expect(await nomeDe(id)).toBe("tomate");
     }));
 
+  // Achados da revisao de ramo inteiro.
+  //
+  // `normalize_ingredient` tira acento e plural, entao corrigir SO o acento nao muda a forma
+  // normalizada: `resolveIngredient` devolve o proprio ingrediente com similarity 1, e sem comparar
+  // com o `canonical_name` gravado a correcao era recusada com "Esse ja e o nome." — justo na
+  // classe de estrago que motivou a feature, o nome que o modelo transcreveu errado.
+  it("corrigir só o acento renomeia de verdade", () =>
+    withDb(async (db) => {
+      await db.from("ingredients").insert({ canonical_name: "acucar mascavo" });
+      const id = await idDe("acucar mascavo");
+      expect(await renomearIngrediente(id, "açúcar mascavo")).toEqual(
+        { tipo: "renomeado", nome: "açúcar mascavo" });
+      expect(await nomeDe(id)).toBe("açúcar mascavo");
+    }));
+
+  // Uma palavra so, de proposito: `normalize_ingredient` tira o `s` FINAL da cadeia inteira, entao
+  // "ovos caipiras" x "ovo caipiras" normalizam diferente e nem chegam a colidir.
+  it("corrigir só o plural renomeia de verdade", () =>
+    withDb(async (db) => {
+      await db.from("ingredients").insert({ canonical_name: "jabuticabas" });
+      const id = await idDe("jabuticabas");
+      expect((await renomearIngrediente(id, "jabuticaba")).tipo).toBe("renomeado");
+      expect(await nomeDe(id)).toBe("jabuticaba");
+    }));
+
+  // Um `update` que nao casa com nada NAO e erro no Postgres, entao dizer "Agora e X, em todo o
+  // app" sobre zero linhas e mentir. Alcancavel de verdade: segunda aba, ou o botao voltar, sobre
+  // uma linha cujo ingrediente uma fusao ja apagou.
+  it("renomear ingrediente que não existe mais é recusado, em vez de dizer que renomeou", () =>
+    withDb(async (db) => {
+      await db.from("ingredients").insert({ canonical_name: "jerimum" });
+      const id = await idDe("jerimum");
+      await db.from("ingredients").delete().eq("id", id);
+      await expect(renomearIngrediente(id, "abóbora cabotiá")).rejects.toThrow();
+    }));
+
   // Nome só parecido NÃO é colisão: o índice único é sobre a forma normalizada exata.
   it("nome só parecido renomeia, sem perguntar nada", () =>
     withDb(async () => {

@@ -31,19 +31,34 @@ const acoes: AcoesSeletor = {
   },
 };
 
+// Toda acao de formulario simples destas telas termina numa URL LIMPA, e manda a razao da recusa
+// pelo mesmo canal do aviso em vez de virar tela de erro do Next. O aviso viaja na query, entao sem
+// isto a frase de uma acao continuava na tela depois da seguinte: depois de uma fusao, a pagina
+// ficava em "Descartei: a anotacao da despensa (...)" e ela salvava uma quantidade em OUTRA linha
+// com aquela frase ainda ao lado, parecendo que o salvar jogou algo fora.
 async function remover(formData: FormData) {
   "use server";
-  await removerItem(String(formData.get("ingredient_id")));
+  try {
+    await removerItem(String(formData.get("ingredient_id")));
+  } catch (e) {
+    redirect(`/despensa?aviso=${encodeURIComponent((e as Error).message)}`);
+  }
   revalidatePath("/despensa");
+  redirect("/despensa");
 }
 
 async function salvarQuantidade(formData: FormData) {
   "use server";
-  await editarQuantidade(
-    String(formData.get("ingredient_id")),
-    String(formData.get("quantidade") ?? ""),
-  );
+  try {
+    await editarQuantidade(
+      String(formData.get("ingredient_id")),
+      String(formData.get("quantidade") ?? "")
+    );
+  } catch (e) {
+    redirect(`/despensa?aviso=${encodeURIComponent((e as Error).message)}`);
+  }
   revalidatePath("/despensa");
+  redirect("/despensa");
 }
 
 // O nome do ingrediente e um so: renomear aqui muda tambem em /ajustes e nas receitas da home,

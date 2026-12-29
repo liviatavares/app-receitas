@@ -45,16 +45,31 @@ function acoesDe(
   };
 }
 
+// Toda acao de formulario simples destas telas termina numa URL LIMPA, e manda a razao da recusa
+// pelo mesmo canal do aviso em vez de virar tela de erro do Next. O aviso viaja na query, entao sem
+// isto a frase de uma acao continuava na tela depois da seguinte: depois de uma fusao, a pagina
+// ficava em "Descartei: a anotacao da despensa (...)" e ela salvava uma quantidade em OUTRA linha
+// com aquela frase ainda ao lado, parecendo que o salvar jogou algo fora.
 async function tirarBasico(formData: FormData) {
   "use server";
-  await removerBasico(String(formData.get("ingredient_id")));
+  try {
+    await removerBasico(String(formData.get("ingredient_id")));
+  } catch (e) {
+    redirect(`/ajustes?aviso=${encodeURIComponent((e as Error).message)}`);
+  }
   revalidatePath("/ajustes");
+  redirect("/ajustes");
 }
 
 async function tirarDaNoList(formData: FormData) {
   "use server";
-  await removerNoList(String(formData.get("ingredient_id")));
+  try {
+    await removerNoList(String(formData.get("ingredient_id")));
+  } catch (e) {
+    redirect(`/ajustes?aviso=${encodeURIComponent((e as Error).message)}`);
+  }
   revalidatePath("/ajustes");
+  redirect("/ajustes");
 }
 
 // UMA so funcao para as duas listas: renomear nao depende de qual lista mostrou o nome. Igual a da

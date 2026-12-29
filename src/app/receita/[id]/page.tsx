@@ -91,12 +91,17 @@ export default async function Receita(
   // passada de navegador achou dois `p[role="status"]` na tela ao mesmo tempo.
   async function salvar(formData: FormData) {
     "use server";
-    await editarIngrediente(id, String(formData.get("ingredient_id")), {
-      raw_text: String(formData.get("raw_text") ?? ""),
-      quantity: String(formData.get("quantity") ?? ""),
-      unit: String(formData.get("unit") ?? ""),
-      optional: formData.get("optional") === "on",
-    });
+    try {
+      await editarIngrediente(id, String(formData.get("ingredient_id")), {
+        raw_text: String(formData.get("raw_text") ?? ""),
+        quantity: String(formData.get("quantity") ?? ""),
+        unit: String(formData.get("unit") ?? ""),
+        optional: formData.get("optional") === "on",
+      });
+    } catch (e) {
+      // "Quantidade invalida: \"abc\"" chega como frase na tela, nao como tela de erro do Next.
+      redirect(`${caminho}?aviso=${encodeURIComponent((e as Error).message)}`);
+    }
     revalidatePath(caminho);
     redirect(caminho);
   }
