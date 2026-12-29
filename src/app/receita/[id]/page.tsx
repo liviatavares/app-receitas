@@ -142,8 +142,12 @@ export default async function Receita(
 
       <section>
         <h2>Editar a receita</h2>
+        {/* Sem `role="status"`: isto e orientacao estatica mostrada no carregamento, nao uma
+            atualizacao de status. A pagina ja tem regiao viva (o selo e a fila), e duas delas
+            tornam `p[role="status"]` ambiguo — foi assim que esta mudanca quebrou a passada de
+            navegador que ja passava. */}
         {(receita.status === "pending" || receita.status === "processing" || lista.length === 0) && (
-          <p role="status">
+          <p>
             Esta receita ainda vai ser lida pelo worker. Se você salvar agora, ele passa a só
             preencher campo vazio e não insere mais nenhum ingrediente — cole a transcrição e
             espere a extração, ou salve sabendo disso.

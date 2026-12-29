@@ -220,10 +220,27 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   // O bloco de edição do texto da receita: um Salvar para os três campos. Vem ANTES de colar a
   // transcrição de propósito — depois de colar a receita fica `pending` e o bloco passa a exibir
   // o aviso de "ainda vai ser lida pelo worker", que é outro caso.
+  // Esperar a hidratacao ANTES de preencher. Sem isto o `fill` do primeiro campo chega antes de o
+  // React hidratar e a hidratacao o devolve ao valor inicial: na medicao, `servings` (preenchido
+  // depois) era salvo e `instructions` (preenchido antes) voltava null — o banco mostrou
+  // exatamente isso, com a receita ja carimbada.
+  await page.waitForLoadState("networkidle");
   const marca = `Mistura e leva ao forno (${Date.now()}).`;
-  await page.getByLabel("Modo de preparo", { exact: true }).fill(marca);
-  await page.getByLabel("Porções", { exact: true }).fill("4");
+  const preparo = page.getByLabel("Modo de preparo", { exact: true });
+  const porcoes = page.getByLabel("Porções", { exact: true });
+  await preparo.fill(marca);
+  await porcoes.fill("4");
+  // E conferir que pegou, antes de enviar: o formulario so vale o que esta no DOM no submit.
+  await expect(preparo).toHaveValue(marca);
+  await expect(porcoes).toHaveValue("4");
+  // A receita nasce `incomplete` (tem ingredientes e nao tem preparo), entao o selo esta na tela.
+  await expect(page.getByText("faltam quantidades")).toBeVisible();
   await page.getByRole("button", { name: "Salvar a receita" }).click();
+  // Esperar o SELO SUMIR, e nao a rede assentar: `waitForLoadState("networkidle")` resolve antes
+  // de o POST sequer sair, e o reload passa na frente da escrita — medido, com o dado chegando ao
+  // banco depois de a pagina ja ter renderizado vazia. O selo sumir so acontece depois de a acao
+  // ter gravado e recalculado, entao a espera e tambem a prova de que o recalculo funciona.
+  await expect(page.getByText("faltam quantidades")).toHaveCount(0);
   await page.reload();
   await expect(page.getByLabel("Modo de preparo", { exact: true })).toHaveValue(marca);
   await expect(page.getByLabel("Porções", { exact: true })).toHaveValue("4");
