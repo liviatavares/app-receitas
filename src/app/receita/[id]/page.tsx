@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/supabase/db";
 import { avisosDaReceita } from "@/lib/avisos";
+import { passosDoPreparo } from "@/lib/passos";
 import SeletorIngrediente, { type AcoesSeletor } from "@/components/SeletorIngrediente";
 import {
   adicionarIngrediente,
@@ -125,6 +126,8 @@ export default async function Receita(
     revalidatePath("/");
   }
 
+  const passos = passosDoPreparo(receita.instructions);
+
   return (
     <main>
       <p><Link href="/">← Receitas</Link></p>
@@ -139,6 +142,24 @@ export default async function Receita(
       {receita.status === "incomplete" && <p role="status">⚠ faltam quantidades — ver vídeo</p>}
       {receita.status === "pending" && <p role="status">Na fila de extração.</p>}
       {avisos.length > 0 && <p>⚠ {avisos.join(", ")}</p>}
+
+      {/* Volta a existir agora que ela mostra algo que o textarea nao mostra: os passos
+          numerados. Em Task 2 eu a tinha tirado porque era o mesmo texto duas vezes. Fica ANTES do
+          formulario: ler e o que se faz com a receita na cozinha, editar e o que se faz uma vez. */}
+      {passos.length > 0 && (
+        <section>
+          <h2>Modo de preparo</h2>
+          {/* Um passo so nao vira lista de um item: receita que veio como paragrafo unico (8 das 9
+              dela, antes da regra do prompt) continua se lendo como paragrafo. */}
+          {passos.length === 1 ? (
+            <p>{passos[0]}</p>
+          ) : (
+            /* key por indice: a lista e so leitura e nasce inteira a cada requisicao — nao ha
+               reordenar nem inserir no meio, que e quando o indice como key da problema. */
+            <ol>{passos.map((passo, i) => <li key={i}>{passo}</li>)}</ol>
+          )}
+        </section>
+      )}
 
       <section>
         <h2>Editar a receita</h2>
@@ -160,6 +181,7 @@ export default async function Receita(
           <p>
             <textarea name="instructions" aria-label="Modo de preparo" rows={8}
               defaultValue={receita.instructions ?? ""} />
+            <small>Uma linha por passo: é por onde a lista acima é numerada.</small>
           </p>
           <p>
             <input name="servings" aria-label="Porções" inputMode="numeric"

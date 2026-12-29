@@ -225,7 +225,10 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   // depois) era salvo e `instructions` (preenchido antes) voltava null — o banco mostrou
   // exatamente isso, com a receita ja carimbada.
   await page.waitForLoadState("networkidle");
-  const marca = `Mistura e leva ao forno (${Date.now()}).`;
+  // Dois passos em duas linhas: o preparo so prova que virou lista se tiver mais de um passo.
+  const passo1 = `Mistura e leva ao forno (${Date.now()}).`;
+  const passo2 = "Espera esfriar antes de cortar.";
+  const marca = `${passo1}\n${passo2}`;
   const preparo = page.getByLabel("Modo de preparo", { exact: true });
   const porcoes = page.getByLabel("Porções", { exact: true });
   await preparo.fill(marca);
@@ -245,6 +248,12 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   await expect(page.getByLabel("Modo de preparo", { exact: true })).toHaveValue(marca);
   await expect(page.getByLabel("Porções", { exact: true })).toHaveValue("4");
   await expect(page.getByLabel("Título", { exact: true })).toHaveValue("Arroz de forno com queijo");
+  // E o que ela le na cozinha: uma linha por passo virou um item numerado por passo. O textarea
+  // acima ja provou que o TEXTO voltou; isto prova que a TELA o quebrou.
+  const modoDePreparo = page.locator("section").filter({
+    has: page.getByRole("heading", { name: "Modo de preparo", level: 2 }),
+  });
+  await expect(modoDePreparo.getByRole("listitem")).toHaveText([passo1, passo2]);
 
   // Colar transcrição: vai para a fila do worker, não vira receita na hora.
   await page.getByLabel("Transcrição").fill("bate o ovo, mistura com o arroz, leva ao forno");
