@@ -1,43 +1,57 @@
+@import "./tokens.css";
+
 /*
- * CSS básico, de propósito. "Beleza visual" é não-objetivo da spec; legibilidade
- * e função, não. O que está aqui é tipografia, contraste, espaço e alvo de toque
- * grande o bastante para usar com uma mão no supermercado.
- *
- * Sem framework e sem classe utilitária: as telas são HTML semântico, então o
- * seletor é o próprio elemento. Quem quiser mudar a cara mexe só neste arquivo.
+ * O sistema visual do guia (Figma: "Receitas e Despensa: guia de estilos e telas"), vestindo
+ * HTML semântico. Sem framework e sem classe utilitária: o seletor é o próprio elemento, e as
+ * poucas classes que existem nomeiam o que a peça É (.faixa, .cartao, .selo), nunca como ela
+ * parece. Cor, espaço e raio vêm todos de tokens.css; aqui não há valor literal de cor.
  */
 
 :root {
-  --bg: #faf7f2;
-  --superficie: #ffffff;
-  --fg: #1b1a17;
-  --suave: #5f5b54;
-  --linha: #e7e1d7;
-  --acento: #7a4b1e;
-  --acento-fraco: #f6eee4;
-  --alerta: #8a4b2a;
-  --alerta-fraco: #fdf1e8;
-  --raio: 14px;
-  --raio-pequeno: 10px;
+  /* A escala do guia. Gabarito nos títulos, DM Sans no resto. */
+  --fonte-titulo-familia: var(--fonte-titulo), system-ui, sans-serif;
+  --fonte-texto-familia: var(--fonte-texto), system-ui, sans-serif;
+
+  --titulo-pagina: 600 2.375rem/2.875rem var(--fonte-titulo-familia);
+  --titulo-pagina-celular: 600 1.75rem/2.125rem var(--fonte-titulo-familia);
+  --titulo-secao: 600 1.3125rem/1.75rem var(--fonte-titulo-familia);
+  --titulo-cartao: 600 1.125rem/1.5rem var(--fonte-texto-familia);
+  --texto-corpo: 400 1rem/1.5rem var(--fonte-texto-familia);
+  --texto-corpo-forte: 600 1rem/1.5rem var(--fonte-texto-familia);
+  --texto-rotulo: 500 0.875rem/1.25rem var(--fonte-texto-familia);
+  --texto-apoio: 400 0.875rem/1.25rem var(--fonte-texto-familia);
+  --texto-aba: 500 0.75rem/1rem var(--fonte-texto-familia);
+
   /* Sombra rasa: separa o cartão do fundo sem fingir profundidade. */
-  --sombra: 0 1px 2px rgb(27 26 23 / 4%), 0 1px 8px rgb(27 26 23 / 4%);
+  --sombra: 0 1px 2px rgb(18 48 31 / 5%), 0 1px 8px rgb(18 48 31 / 5%);
+}
+
+[data-tema="escuro"] {
+  --sombra: none;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #15140f;
-    --superficie: #1f1e17;
-    --fg: #ece8e0;
-    --suave: #a9a296;
-    --linha: #35312a;
-    --acento: #e0b088;
-    --acento-fraco: #2a241c;
-    --alerta: #e8a97f;
-    --alerta-fraco: #2b1f17;
+  :root:not([data-tema="claro"]) {
     --sombra: none;
   }
+}
 
-  html {
+/* A cor da página: posta pela Nav e pelo <main> de cada tela, lida por faixa e aba ativa. */
+[data-pagina="receitas"] { --pagina: var(--pagina-receitas); }
+[data-pagina="despensa"] { --pagina: var(--pagina-despensa); }
+[data-pagina="importar"] { --pagina: var(--pagina-importar); }
+[data-pagina="ajustes"] { --pagina: var(--pagina-ajustes); }
+
+html {
+  color-scheme: light;
+}
+
+[data-tema="escuro"] {
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-tema="claro"]) {
     color-scheme: dark;
   }
 }
@@ -64,12 +78,11 @@ body {
   margin: 0;
   display: flex;
   flex-direction: column;
-  color: var(--fg);
-  background: var(--bg);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  /* 17px: no iOS, campo com menos de 16px faz a tela dar zoom ao focar. */
-  font-size: 17px;
-  line-height: 1.55;
+  color: var(--texto-principal);
+  background: var(--fundo-pagina);
+  /* 16px é o corpo do guia, e é também o piso do iOS: campo menor que isso faz a tela dar
+     zoom ao focar. Os dois números coincidem, então não há o que negociar aqui. */
+  font: var(--texto-corpo);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -100,8 +113,8 @@ nav {
   display: flex;
   gap: 4px;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--linha);
-  background: var(--superficie);
+  border-bottom: 1px solid var(--borda-padrao);
+  background: var(--fundo-superficie);
   position: sticky;
   top: 0;
   z-index: 10;
@@ -111,20 +124,20 @@ nav {
 nav a {
   padding: 10px 14px;
   border-radius: 999px;
-  color: var(--suave);
+  color: var(--texto-secundario);
   text-decoration: none;
   white-space: nowrap;
   font-size: 0.95rem;
 }
 
 nav a:hover {
-  color: var(--fg);
-  background: var(--acento-fraco);
+  color: var(--texto-principal);
+  background: var(--acao-sutil);
 }
 
 nav a[aria-current="page"] {
-  color: var(--acento);
-  background: var(--acento-fraco);
+  color: var(--acao-texto);
+  background: var(--acao-sutil);
   font-weight: 600;
 }
 
@@ -142,21 +155,25 @@ main > section {
 }
 
 h1 {
-  font-size: 1.7rem;
-  line-height: 1.2;
-  letter-spacing: -0.015em;
-  margin: 4px 0 22px;
+  font: var(--titulo-pagina-celular);
+  letter-spacing: -0.5px;
+  margin: var(--espaco-4) 0 var(--espaco-24);
+}
+
+@media (min-width: 720px) {
+  h1 {
+    font: var(--titulo-pagina);
+    letter-spacing: -0.5px;
+  }
 }
 
 /* Título de faixa em caixa alta cinzenta parece painel de empresa. Em caixa
    normal, escuro, com um filete de acento, parece alguém falando com ela. */
 h2 {
-  margin: 30px 0 12px;
-  font-size: 1.05rem;
-  font-weight: 600;
-  color: var(--fg);
-  padding-left: 10px;
-  border-left: 3px solid var(--acento);
+  margin: var(--espaco-32) 0 var(--espaco-12);
+  font: var(--titulo-secao);
+  letter-spacing: -0.5px;
+  color: var(--texto-principal);
 }
 
 h3 {
@@ -169,13 +186,13 @@ p {
 }
 
 small {
-  color: var(--suave);
+  color: var(--texto-secundario);
   font-size: 0.85rem;
   line-height: 1.45;
 }
 
 a {
-  color: var(--acento);
+  color: var(--acao-texto);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -195,23 +212,23 @@ ul {
 
 li {
   padding: 14px;
-  background: var(--superficie);
-  border: 1px solid var(--linha);
-  border-radius: var(--raio);
+  background: var(--fundo-superficie);
+  border: 1px solid var(--borda-padrao);
+  border-radius: var(--raio-cartao);
   box-shadow: var(--sombra);
   overflow-wrap: anywhere;
 }
 
 /* Linha de receita: título em cima, falta embaixo. */
 li a {
-  color: var(--fg);
+  color: var(--texto-principal);
   font-weight: 600;
   text-decoration: none;
 }
 
 li a:hover,
 li a:focus-visible {
-  color: var(--acento);
+  color: var(--acao-texto);
   text-decoration: underline;
 }
 
@@ -220,7 +237,7 @@ li a:focus-visible {
 label {
   display: inline-block;
   font-size: 0.85rem;
-  color: var(--suave);
+  color: var(--texto-secundario);
   margin-bottom: 3px;
 }
 
@@ -233,10 +250,10 @@ textarea {
   padding: 12px 13px;
   margin: 2px 0 10px;
   font: inherit;
-  color: var(--fg);
-  background: var(--superficie);
-  border: 1px solid var(--linha);
-  border-radius: var(--raio-pequeno);
+  color: var(--texto-principal);
+  background: var(--fundo-superficie);
+  border: 1px solid var(--borda-padrao);
+  border-radius: var(--raio-campo);
 }
 
 input[type="text"]:hover,
@@ -244,7 +261,7 @@ input[type="email"]:hover,
 input[type="search"]:hover,
 input:not([type]):hover,
 textarea:hover {
-  border-color: var(--suave);
+  border-color: var(--texto-secundario);
 }
 
 textarea {
@@ -261,7 +278,7 @@ textarea:focus-visible,
 button:focus-visible,
 summary:focus-visible,
 a:focus-visible {
-  outline: 2px solid var(--acento);
+  outline: 2px solid var(--acao-texto);
   outline-offset: 2px;
 }
 
@@ -278,46 +295,46 @@ label:has(input[type="checkbox"]) {
   gap: 6px;
   margin: 0 6px 6px 0;
   padding: 8px 13px;
-  color: var(--fg);
+  color: var(--texto-principal);
   font-size: 0.9rem;
-  border: 1px solid var(--linha);
+  border: 1px solid var(--borda-padrao);
   border-radius: 999px;
-  background: var(--superficie);
+  background: var(--fundo-superficie);
   white-space: nowrap;
   cursor: pointer;
 }
 
 label:has(input[type="checkbox"]:checked) {
-  background: var(--acento-fraco);
-  border-color: var(--acento);
-  color: var(--acento);
+  background: var(--acao-sutil);
+  border-color: var(--acao-texto);
+  color: var(--acao-texto);
   font-weight: 600;
 }
 
 button {
   padding: 12px 17px;
   font: inherit;
-  color: var(--fg);
-  background: var(--superficie);
-  border: 1px solid var(--linha);
-  border-radius: var(--raio-pequeno);
+  color: var(--texto-principal);
+  background: var(--fundo-superficie);
+  border: 1px solid var(--borda-padrao);
+  border-radius: var(--raio-campo);
   cursor: pointer;
 }
 
 button:hover:not(:disabled) {
-  border-color: var(--suave);
+  border-color: var(--texto-secundario);
 }
 
 button[type="submit"] {
-  color: var(--bg);
-  background: var(--acento);
-  border-color: var(--acento);
+  color: var(--fundo-pagina);
+  background: var(--acao-texto);
+  border-color: var(--acao-texto);
   font-weight: 600;
 }
 
 button[type="submit"]:hover:not(:disabled) {
   filter: brightness(1.12);
-  border-color: var(--acento);
+  border-color: var(--acao-texto);
 }
 
 /* Remover, salvar, tentar de novo: dentro de uma linha ninguém grita.
@@ -328,17 +345,17 @@ button[aria-pressed],
 section[role="group"] button {
   padding: 8px 13px;
   font-size: 0.9rem;
-  color: var(--fg);
-  background: var(--superficie);
-  border-color: var(--linha);
+  color: var(--texto-principal);
+  background: var(--fundo-superficie);
+  border-color: var(--borda-padrao);
   font-weight: 400;
 }
 
 /* Etiqueta ligada na tela de receita. */
 button[aria-pressed="true"] {
-  background: var(--acento-fraco);
-  border-color: var(--acento);
-  color: var(--acento);
+  background: var(--acao-sutil);
+  border-color: var(--acao-texto);
+  color: var(--acao-texto);
   font-weight: 600;
 }
 
@@ -348,16 +365,16 @@ button[aria-pressed="true"] {
 [role="alert"] {
   margin: 12px 0;
   padding: 12px 14px;
-  border: 1px solid var(--linha);
-  border-radius: var(--raio-pequeno);
-  background: var(--superficie);
+  border: 1px solid var(--borda-padrao);
+  border-radius: var(--raio-campo);
+  background: var(--fundo-superficie);
   font-size: 0.92rem;
 }
 
 [role="alert"] {
-  color: var(--alerta);
-  background: var(--alerta-fraco);
-  border-color: var(--alerta);
+  color: var(--status-falta2-texto);
+  background: var(--status-falta2-fundo);
+  border-color: var(--status-falta2-texto);
 }
 
 /* ---- "você quis dizer…?" ---- */
@@ -365,9 +382,9 @@ button[aria-pressed="true"] {
 section[role="group"] {
   padding: 15px;
   margin-top: 12px;
-  border: 1px solid var(--acento);
-  border-radius: var(--raio);
-  background: var(--acento-fraco);
+  border: 1px solid var(--acao-texto);
+  border-radius: var(--raio-cartao);
+  background: var(--acao-sutil);
 }
 
 section[role="group"] button {
@@ -403,7 +420,7 @@ details > summary h2 {
 /* O que falta é a informação que ela lê no supermercado. */
 .falta {
   margin-top: 3px;
-  color: var(--alerta);
+  color: var(--status-falta2-texto);
   font-weight: 600;
 }
 
