@@ -6,6 +6,7 @@ import {
   adicionarItem,
   confirmarApelido,
   criarNovoIngrediente,
+  editarQuantidade,
   removerItem,
 } from "@/app/despensa/actions";
 
@@ -121,5 +122,32 @@ describe("despensa", () => {
       await removerItem(id);
       expect(await nomes()).not.toContain("palmito");
       await removerItem(id);
+    }));
+});
+
+describe("despensa: editar a anotação de quantidade", () => {
+  it("edita a anotação de quantidade sem redigitar o nome", () =>
+    withDb(async (db) => {
+      await db.from("ingredients").insert({ canonical_name: "abóbora" });
+      await adicionarItem("abóbora", "2 un");
+      const id = await idDe("abóbora");
+      await editarQuantidade(id, "meio pacote");
+      expect(await itensDaDespensa()).toContainEqual(
+        expect.objectContaining({ canonical_name: "abóbora", quantity: "meio pacote" }));
+    }));
+
+  it("anotação vazia apaga a anotação, em vez de mantê-la", () =>
+    withDb(async (db) => {
+      await db.from("ingredients").insert({ canonical_name: "abóbora" });
+      await adicionarItem("abóbora", "2 un");
+      await editarQuantidade(await idDe("abóbora"), "   ");
+      expect(await itensDaDespensa()).toContainEqual(
+        expect.objectContaining({ canonical_name: "abóbora", quantity: null }));
+    }));
+
+  it("editar a quantidade de item que não está na despensa é recusado", () =>
+    withDb(async (db) => {
+      await db.from("ingredients").insert({ canonical_name: "abóbora" });
+      await expect(editarQuantidade(await idDe("abóbora"), "2 un")).rejects.toThrow();
     }));
 });

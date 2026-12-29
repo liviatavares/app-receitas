@@ -4,7 +4,7 @@ import { getDb } from "@/lib/supabase/db";
 import SeletorIngrediente, { type AcoesSeletor } from "@/components/SeletorIngrediente";
 import RenomearIngrediente from "@/components/RenomearIngrediente";
 import { mensagemDeRenomear, renomearIngrediente } from "@/lib/renomear";
-import { adicionarItem, confirmarApelido, criarNovoIngrediente, removerItem } from "./actions";
+import { adicionarItem, confirmarApelido, criarNovoIngrediente, editarQuantidade, removerItem } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +34,15 @@ const acoes: AcoesSeletor = {
 async function remover(formData: FormData) {
   "use server";
   await removerItem(String(formData.get("ingredient_id")));
+  revalidatePath("/despensa");
+}
+
+async function salvarQuantidade(formData: FormData) {
+  "use server";
+  await editarQuantidade(
+    String(formData.get("ingredient_id")),
+    String(formData.get("quantidade") ?? ""),
+  );
   revalidatePath("/despensa");
 }
 
@@ -96,10 +105,20 @@ export default async function Despensa({
         <ul>
           {lista.map((i) => (
             <li key={i.id} className="item">
-              <span>
-                {i.nome}
-                {i.anotacao && <small> ({i.anotacao})</small>}
-              </span>
+              {/* A anotacao nao aparece mais ao lado do nome: ela E o valor do campo abaixo.
+                  Mostrar nos dois lugares faria a mesma coisa duas vezes, e a versao so-leitura
+                  ficaria velha enquanto o campo estivesse preenchido com outra coisa. */}
+              <span>{i.nome}</span>
+              <form action={salvarQuantidade}>
+                <input type="hidden" name="ingredient_id" value={i.id} />
+                <input
+                  name="quantidade"
+                  defaultValue={i.anotacao ?? ""}
+                  placeholder="quanto tem"
+                  aria-label={`Quantidade de ${i.nome}`}
+                />
+                <button type="submit">Salvar</button>
+              </form>
               <RenomearIngrediente id={i.id} nome={i.nome} acao={renomear} />
               <form action={remover}>
                 <input type="hidden" name="ingredient_id" value={i.id} />

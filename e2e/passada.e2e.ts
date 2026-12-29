@@ -138,6 +138,15 @@ test("despensa: autofoco, datalist, adicionar, cancelar o diálogo, remover", as
   await expect(dialogo).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Remover azeitona" })).toBeVisible();
 
+  // A anotação de quantidade é editável na própria linha, sem redigitar o nome. `macarrão` entra
+  // no cenário com quantity null, e `semear()` reaplica a despensa com merge-duplicates a cada
+  // passada — então o valor escrito aqui não atrapalha a passada seguinte.
+  const anotacao = page.getByLabel("Quantidade de macarrão", { exact: true });
+  await anotacao.fill("1 pacote");
+  await page.locator("li").filter({ has: anotacao }).getByRole("button", { name: "Salvar" }).click();
+  await page.reload();
+  await expect(page.getByLabel("Quantidade de macarrão", { exact: true })).toHaveValue("1 pacote");
+
   // Renomear vale em todo o app, e a tela diz o que aconteceu.
   const nome = page.getByLabel("Novo nome de azeitona", { exact: true });
   await nome.fill("azeitona preta");
