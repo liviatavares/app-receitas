@@ -44,6 +44,7 @@ next-env.d.ts
 !.env.test.example
 !.env.local.example
 .superpowers/
+.worktrees/
 
 # playwright
 /test-results/
