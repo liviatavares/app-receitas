@@ -103,38 +103,44 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
 
   return (
     <main data-pagina="receitas">
-      <header className="faixa">
-        <div>
-          <h1>Receitas</h1>
-          <p>Veja o que dá pra fazer com o que você tem em casa.</p>
-        </div>
-        <form method="get" className="busca">
-          <label className="campo-busca">
-            <Icone nome="busca" />
-            <input
-              type="search"
-              name="q"
-              defaultValue={busca}
-              placeholder="Buscar pelo título"
-              aria-label="Buscar pelo título"
-            />
-          </label>
-          {etiquetas.map((t) => <input key={t} type="hidden" name="etq" value={t} />)}
-        </form>
-      </header>
-
-      <form method="get" className="filtros">
-        {busca && <input type="hidden" name="q" value={busca} />}
-        <div className="etiquetas">
-          {(tags.data ?? []).map((t) => (
-            <label key={t.name} className="pilula">
-              <input type="checkbox" name="etq" value={t.name} defaultChecked={etiquetas.includes(t.name)} />
-              <span>{t.name}</span>
+      {/* UM formulário só, envolvendo a faixa E as pílulas. Em dois formulários, cada um
+          precisava carregar o parâmetro do outro como campo oculto — e o oculto só sabe o que
+          está na URL, não o que ela acabou de digitar. Resultado: digitar "bolo", marcar "doce"
+          e clicar em Filtrar devolvia a home filtrada por doce com a busca apagada. */}
+      <form method="get">
+        <header className="faixa">
+          <div>
+            <h1>Receitas</h1>
+            <p>Veja o que dá pra fazer com o que você tem em casa.</p>
+          </div>
+          <div className="busca">
+            <label className="campo-busca">
+              <Icone nome="busca" />
+              <input
+                type="search"
+                name="q"
+                defaultValue={busca}
+                placeholder="Buscar pelo título"
+                aria-label="Buscar pelo título"
+              />
             </label>
-          ))}
+            {/* Com mouse, Enter não é caminho: o campo precisa de um botão ao lado. */}
+            <button type="submit">Buscar</button>
+          </div>
+        </header>
+
+        <div className="filtros">
+          <div className="etiquetas">
+            {(tags.data ?? []).map((t) => (
+              <label key={t.name} className="pilula">
+                <input type="checkbox" name="etq" value={t.name} defaultChecked={etiquetas.includes(t.name)} />
+                <span>{t.name}</span>
+              </label>
+            ))}
+          </div>
+          <button type="submit">Filtrar</button>
+          <Link href="/" className="acao-texto">Limpar</Link>
         </div>
-        <button type="submit">Filtrar</button>
-        <Link href="/" className="acao-texto">Limpar</Link>
       </form>
 
       <div className="grupos">

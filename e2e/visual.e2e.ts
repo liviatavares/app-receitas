@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { criarVigia } from "./vigia";
 
 /**
  * A cara do guia. Num trabalho de visual, o que se prova de verdade é menos do que parece:
@@ -6,6 +7,11 @@ import { expect, test } from "@playwright/test";
  * embaixo, o nome não vaza do cartão, a página não rola de lado em 320 px. Esses testes pegam
  * o que estraga o uso, não o que estraga o gosto.
  */
+
+// As telas desta etapa são as que mudaram, e eram justamente as que ninguém vigiava: o vigia do
+// outro arquivo é de módulo e a conferência dele roda ANTES deste arquivo inteiro.
+const { vigiar, problemas } = criarVigia();
+test.beforeEach(({ page }) => vigiar(page));
 
 test("o tema escolhido sobrevive ao recarregar, e a página nasce na cor certa", async ({ page }) => {
   await page.goto("/");
@@ -199,4 +205,157 @@ test("no importar, o estado do worker vem com ícone e texto, não só cor", asy
   await expect(estado).toHaveCount(1);
   await expect(estado.locator("svg")).toHaveCount(1);
   await expect(estado).toContainText(/ligado|desligado|falhou|não instalado|indisponível/i);
+});
+
+test("a escala tipográfica do guia está ligada: h1, h2 e abas têm tamanhos diferentes", async ({
+  page,
+}) => {
+  const medir = (seletor: string) =>
+    page.locator(seletor).first().evaluate((e) => {
+      const s = getComputedStyle(e);
+      return { tamanho: parseFloat(s.fontSize), familia: s.fontFamily, altura: s.lineHeight };
+    });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const celular = await medir("main h1");
+  expect(celular.tamanho).toBeCloseTo(28, 0); // --titulo-pagina-celular: 1.75rem
+  expect(celular.familia).toMatch(/Gabarito/);
+  expect(celular.altura).toBe("34px");
+
+  const aba = await medir("nav a span");
+  expect(aba.tamanho).toBeCloseTo(12, 0); // --texto-aba: 0.75rem
+  expect(aba.familia).toMatch(/DM Sans/);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const computador = await medir("main h1");
+  expect(computador.tamanho).toBeCloseTo(38, 0); // --titulo-pagina: 2.375rem
+  expect(computador.familia).toMatch(/Gabarito/);
+
+  // E a hierarquia existe: o título da página é maior que o da seção, que é maior que o corpo.
+  const secao = await medir("main h2");
+  const corpo = await medir("main .faixa p");
+  expect(computador.tamanho).toBeGreaterThan(secao.tamanho);
+  expect(secao.tamanho).toBeGreaterThan(corpo.tamanho);
+});
+
+test("busca e filtro de etiqueta viajam juntos, e dá pra buscar com o mouse", async ({ page }) => {
+  await page.goto("/");
+  const campo = page.getByLabel("Buscar pelo título");
+  const pilula = page.locator(".pilula", { hasText: "janta" }).locator("input");
+
+  // O caminho que perdia o que ela digitou: digitar, marcar e clicar em Filtrar.
+  await campo.fill("macarrao");
+  await pilula.check();
+  await page.getByRole("button", { name: "Filtrar" }).click();
+  await expect(page).toHaveURL(/q=macarrao/);
+  await expect(page).toHaveURL(/etq=janta/);
+  await expect(page.getByLabel("Buscar pelo título")).toHaveValue("macarrao");
+  await expect(page.locator(".pilula", { hasText: "janta" }).locator("input")).toBeChecked();
+
+  // E o contrário: marcar primeiro e enviar pela busca.
+  await page.goto("/");
+  await page.locator(".pilula", { hasText: "janta" }).locator("input").check();
+  await page.getByLabel("Buscar pelo título").fill("macarrao");
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(page).toHaveURL(/q=macarrao/);
+  await expect(page).toHaveURL(/etq=janta/);
+});
+
+test("a 320 px, nenhum rótulo de aba quebra e nenhum título vaza da faixa", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+
+  // Abas: os quatro rótulos cabem numa linha só, e por isso a barra tem a altura prometida.
+  const alturas = await page.locator("nav a").evaluateAll((as) =>
+    as.map((a) => a.getBoundingClientRect().height),
+  );
+  expect(alturas).toHaveLength(4);
+  for (const h of alturas) expect(h).toBeLessThanOrEqual(56);
+  expect(Math.max(...alturas) - Math.min(...alturas)).toBeLessThan(2);
+
+  // Título com palavra longa na faixa: quebra dentro da caixa. Com `overflow-x: hidden` no
+  // body, o que passa da borda não é alcançável por rolagem nenhuma — some de vez.
+  const vaza = await page.locator("main h1").first().evaluate((h) => {
+    h.textContent = "Macarraoaoalhoeoleocombrocolisepimentacalabresa";
+    return h.scrollWidth - h.clientWidth;
+  });
+  expect(vaza).toBeLessThanOrEqual(1);
+});
+
+test("no computador a faixa da receita não espreme o título em quatro colunas", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  await page.locator(".cartao a").first().click();
+  // `main .faixa` existe nas DUAS telas: sem esperar a URL, mede a faixa da home.
+  await page.waitForURL(/\/receita\//);
+  const faixa = page.locator("main .faixa");
+  const titulo = (await faixa.locator("h1").boundingBox())!;
+  const selo = (await faixa.locator(".selo").first().boundingBox())!;
+  // O título ocupa a largura da faixa: o selo fica ABAIXO dele, não ao lado.
+  const caixa = (await faixa.boundingBox())!;
+  expect(titulo.width).toBeGreaterThan(caixa.width * 0.8);
+  expect(selo.y).toBeGreaterThan(titulo.y + titulo.height - 1);
+});
+
+/** Contraste WCAG 2 entre duas cores `rgb(r, g, b)` computadas pelo navegador. */
+function contrasteRgb(a: string, b: string): number {
+  const luz = (cor: string) => {
+    const [r, g, bl] = cor.match(/\d+(\.\d+)?/g)!.slice(0, 3).map(Number);
+    const c = [r, g, bl].map((v) => {
+      const s = v / 255;
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const [x, y] = [luz(a), luz(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+
+test("no tema escuro o anel de foco continua visível dentro da faixa", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.locator(".cartao a").first().click();
+  await page.waitForURL(/\/receita\//);
+
+  for (const seletor of [".volta a", ".faixa .acao-texto"]) {
+    const alvo = page.locator(seletor).first();
+    await alvo.focus();
+    const { anel, fundo } = await alvo.evaluate((e) => ({
+      anel: getComputedStyle(e).outlineColor,
+      fundo: getComputedStyle(e.closest(".faixa")!).backgroundColor,
+    }));
+    // 3:1 é o mínimo do 1.4.11 da WCAG para componente de interface.
+    expect(contrasteRgb(anel, fundo), `anel de ${seletor}: ${anel} sobre ${fundo}`).toBeGreaterThan(
+      3,
+    );
+  }
+
+  // E o campo de busca da home, que marca o foco pela borda e não pelo outline.
+  await page.goto("/");
+  await page.getByLabel("Buscar pelo título").focus();
+  const campo = await page.locator(".campo-busca").evaluate((e) => ({
+    borda: getComputedStyle(e).borderTopColor,
+    fundo: getComputedStyle(e.closest(".faixa")!).backgroundColor,
+  }));
+  expect(contrasteRgb(campo.borda, campo.fundo)).toBeGreaterThan(3);
+});
+
+test("o link que abre a receita é um alvo de toque de verdade", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  // O clique mais frequente do app. O guia exige 40 px para alvo de toque, e este era o único
+  // controle da home que não cumpria: 24 px, a altura da linha de texto.
+  const alturas = await page.locator(".titulo-cartao a").evaluateAll((as) =>
+    as.map((a) => a.getBoundingClientRect().height),
+  );
+  expect(alturas.length).toBeGreaterThan(0);
+  for (const h of alturas) expect(h).toBeGreaterThanOrEqual(40);
+});
+
+test("nenhum erro de console ou de hidratação nas telas novas", async () => {
+  expect(problemas).toEqual([]);
 });

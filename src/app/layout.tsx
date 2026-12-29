@@ -19,8 +19,17 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   // Lido no servidor: a primeira pintura já vem na cor certa, sem piscar.
   const escolhido = temaDoCookie((await cookies()).get(COOKIE_TEMA)?.value);
   return (
-    <html lang="pt-BR" data-tema={escolhido ?? undefined}>
-      <body className={`${titulo.variable} ${texto.variable}`}>
+    // As classes do `next/font` vão no <html>, NÃO no <body>: `--fonte-titulo-familia` e a
+    // escala inteira são declaradas em `:root`, que é o <html>. Com as variáveis no <body>, todo
+    // `var(--fonte-titulo)` do `:root` apontava para propriedade inexistente — e um var() sem
+    // fallback torna a declaração inválida, derrubando as dez variáveis da escala junto. O app
+    // renderizava inteiro em Times New Roman 16 px.
+    <html
+      lang="pt-BR"
+      data-tema={escolhido ?? undefined}
+      className={`${titulo.variable} ${texto.variable}`}
+    >
+      <body>
         <Nav tema={escolhido} />
         {children}
       </body>

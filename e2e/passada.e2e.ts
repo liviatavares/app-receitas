@@ -1,5 +1,6 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { FALHADA_NA_FILA, JA_RECEITA, NA_FILA, SERVICE, SUPABASE } from "./cenario";
+import { criarVigia } from "./vigia";
 
 /**
  * A passada de navegador. Os testes de integração (Vitest) cobrem as ações do
@@ -47,14 +48,7 @@ async function apagarIngrediente(nome: string) {
   });
 }
 
-/** Erros de console e exceções: é aqui que um erro de hidratação apareceria. */
-const problemas: string[] = [];
-function vigiar(page: Page) {
-  page.on("console", (m) => {
-    if (m.type() === "error") problemas.push(`console.error: ${m.text()}`);
-  });
-  page.on("pageerror", (e) => problemas.push(`pageerror: ${e.message}`));
-}
+const { vigiar, problemas } = criarVigia();
 
 test.beforeAll(async () => {
   await apagarIngrediente("azeitona");

@@ -7,22 +7,37 @@
 
 export type Tema = "claro" | "escuro";
 
-const BLOCO: Record<Tema, RegExp> = {
-  // O tema claro mora no primeiro bloco; o escuro, no seletor de atributo. A consulta de
-  // prefers-color-scheme repete o escuro e fica de fora de propósito: é a mesma tabela.
+/** Os três blocos de cor do arquivo. `consulta` é o que serve quem nunca clicou no botão. */
+export type Bloco = "claro" | "escuro" | "consulta";
+
+const BLOCO: Record<Bloco, RegExp> = {
   claro: /:root,\s*\[data-tema="claro"\]\s*\{([^}]*)\}/,
   escuro: /\[data-tema="escuro"\]\s*\{([^}]*)\}/,
+  consulta:
+    /@media \(prefers-color-scheme: dark\)\s*\{\s*:root:not\(\[data-tema="claro"\]\)\s*\{([^}]*)\}/,
 };
 
-/** As variáveis de cor de um tema, lidas do próprio arquivo que a página usa. */
-export function lerTokens(css: string, tema: Tema): Map<string, string> {
-  const bloco = css.match(BLOCO[tema]);
-  if (!bloco) throw new Error(`lerTokens: não achei o bloco do tema ${tema} em tokens.css`);
+/** As variáveis escritas DENTRO de um bloco, sem herança. */
+export function lerBloco(css: string, bloco: Bloco): Map<string, string> {
+  const achado = css.match(BLOCO[bloco]);
+  if (!achado) throw new Error(`lerBloco: não achei o bloco ${bloco} em tokens.css`);
   const tokens = new Map<string, string>();
-  for (const [, nome, valor] of bloco[1].matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
+  for (const [, nome, valor] of achado[1].matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
     tokens.set(nome, valor.trim());
   }
   return tokens;
+}
+
+/**
+ * As variáveis que VALEM num tema — resolvidas como o navegador resolve: o bloco do tema por
+ * cima do `:root`. É o que permite a cor de página existir num lugar só: ela é igual nos dois
+ * temas, então herda, em vez de ser repetida em três blocos que alguém teria de manter iguais.
+ */
+export function lerTokens(css: string, tema: Tema): Map<string, string> {
+  const base = lerBloco(css, "claro");
+  if (tema === "claro") return base;
+  for (const [nome, valor] of lerBloco(css, "escuro")) base.set(nome, valor);
+  return base;
 }
 
 function canal(v: number): number {

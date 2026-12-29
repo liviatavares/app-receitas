@@ -16,6 +16,10 @@
   --pagina-ajustes: #f2ad97;
   --pagina-sobre: #12301f;
 
+  /* A tinta da sombra, em canais, para `globals.css` poder compor a opacidade sem escrever cor.
+     É `--pagina-sobre` (#12301f) decomposto: sombra é a mesma tinta escura do guia, a 5%. */
+  --sombra-tinta: 18 48 31;
+
   --fundo-pagina: #f7fbf4;
   --fundo-superficie: #ffffff;
   --fundo-sutil: #eaf3e6;
@@ -46,12 +50,8 @@
 }
 
 [data-tema="escuro"] {
-  --pagina-receitas: #f2c14e;
-  --pagina-despensa: #a8d5a2;
-  --pagina-importar: #c4baf0;
-  --pagina-ajustes: #f2ad97;
-  --pagina-sobre: #12301f;
-
+  /* As cinco cores de página não aparecem aqui: são iguais nos dois temas e herdam do `:root`.
+     Repetidas, seriam três cópias para manter iguais à mão. */
   --fundo-pagina: #0f1a14;
   --fundo-superficie: #18261e;
   --fundo-sutil: #22342a;
