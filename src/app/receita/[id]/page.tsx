@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/supabase/db";
 import { avisosDaReceita } from "@/lib/avisos";
 import { passosDoPreparo } from "@/lib/passos";
+import RenomearIngrediente from "@/components/RenomearIngrediente";
+import { mensagemDeRenomear, renomearIngrediente } from "@/lib/renomear";
 import SeletorIngrediente, { type AcoesSeletor } from "@/components/SeletorIngrediente";
 import {
   adicionarIngrediente,
@@ -82,6 +84,11 @@ export default async function Receita(
     },
   };
 
+  // Toda acao de formulario simples desta pagina termina numa URL LIMPA. O aviso viaja na query, e
+  // sem isto a mensagem da acao ANTERIOR continua na tela depois da proxima, parecendo ter acabado
+  // de acontecer. O caso caro e o da fusao ("Descartei: a anotacao da despensa..."), que reapareceria
+  // depois de um salvar e faria parecer que o salvar jogou algo fora. Medido: foi assim que a
+  // passada de navegador achou dois `p[role="status"]` na tela ao mesmo tempo.
   async function salvar(formData: FormData) {
     "use server";
     await editarIngrediente(id, String(formData.get("ingredient_id")), {
@@ -91,7 +98,29 @@ export default async function Receita(
       optional: formData.get("optional") === "on",
     });
     revalidatePath(caminho);
+    redirect(caminho);
   }
+  // Renomear mora aqui, e nao numa action de dominio, porque precisa do `caminho` desta receita
+  // para o redirect. Revalida as quatro telas: o nome e um so em todas elas.
+  async function renomear(formData: FormData) {
+    "use server";
+    let mensagem: string;
+    try {
+      const r = await renomearIngrediente(
+        String(formData.get("ingredient_id")),
+        String(formData.get("nome") ?? ""),
+      );
+      mensagem = mensagemDeRenomear(r);
+    } catch (e) {
+      mensagem = e instanceof Error ? e.message : String(e);
+    }
+    revalidatePath(caminho);
+    revalidatePath("/despensa");
+    revalidatePath("/ajustes");
+    revalidatePath("/");
+    redirect(`${caminho}?aviso=${encodeURIComponent(mensagem)}`);
+  }
+
   async function salvarReceita(formData: FormData) {
     "use server";
     try {
@@ -107,23 +136,27 @@ export default async function Receita(
     }
     revalidatePath(caminho);
     revalidatePath("/");
+    redirect(caminho);
   }
   async function remover(formData: FormData) {
     "use server";
     await removerIngrediente(id, String(formData.get("ingredient_id")));
     revalidatePath(caminho);
+    redirect(caminho);
   }
   async function alternar(formData: FormData) {
     "use server";
     await alternarEtiqueta(id, String(formData.get("tag_id")));
     revalidatePath(caminho);
     revalidatePath("/");
+    redirect(caminho);
   }
   async function colar(formData: FormData) {
     "use server";
     await colarTranscricao(id, String(formData.get("texto") ?? ""));
     revalidatePath(caminho);
     revalidatePath("/");
+    redirect(caminho);
   }
 
   const passos = passosDoPreparo(receita.instructions);
@@ -211,6 +244,9 @@ export default async function Receita(
 
       <section>
         <h2>Ingredientes ({lista.length})</h2>
+        <small>
+          Corrigir um nome aqui vale em todo o app. Se o nome novo já existir, as duas viram uma.
+        </small>
         {lista.length === 0 && <p>Nenhum ingrediente.</p>}
         <ul>
           {lista.map((i) => {
@@ -248,6 +284,13 @@ export default async function Receita(
                   <input type="hidden" name="ingredient_id" value={i.ingredient_id} />
                   <button type="submit" aria-label={`Remover ${i.ingredients.canonical_name}`}>Remover</button>
                 </form>
+                {/* Formulario SEPARADO do de campos, de proposito: fundir troca o ingredient_id da
+                    linha, e um submit so deixaria ambiguo em qual linha os campos deveriam cair. */}
+                <RenomearIngrediente
+                  id={i.ingredient_id}
+                  nome={i.ingredients.canonical_name}
+                  acao={renomear}
+                />
               </li>
             );
           })}

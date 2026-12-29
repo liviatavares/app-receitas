@@ -11,6 +11,7 @@ import {
   removerIngrediente,
 } from "@/app/receita/[id]/actions";
 import { byTitle, distances, idDaTag, idDe, seedCenario, withDb } from "./helpers/db";
+import { renomearIngrediente } from "@/lib/renomear";
 
 async function curry() {
   return byTitle(await distances(), "Curry de grão-de-bico").recipe_id;
@@ -347,5 +348,37 @@ describe("receita: editar o texto da receita", () => {
       const r = byTitle(await distances(), "Omelete de espinafre").recipe_id;
       for (const n of ["espinafre", "ovo"]) await removerIngrediente(r, await idDe(n));
       expect((await receita(r)).status).toBe("incomplete");
+    }));
+});
+
+describe("receita: renomear o ingrediente de dentro dela", () => {
+  // Estes dois nao constroem nada: prendem, pelo CAMINHO da receita, o que o motor da Task 5 faz.
+  // E esse caminho que nenhum teste cobria — e e onde estao os 29 ingredientes dela que nao estao
+  // em nenhuma das tres listas, so dentro de receitas, que sao justamente os nomes quebrados.
+  it("renomear de dentro de uma receita vale nas outras receitas também", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const curryId = await curry();
+      const { data: alhoEOleo } = await db.from("recipes").select("id").eq("title", "Alho e óleo").single();
+      const velho = await idDe("alho");
+      await renomearIngrediente(velho, "alho poró");
+      expect((await db.from("ingredients").select("canonical_name").eq("id", velho).single()).data!.canonical_name)
+        .toBe("alho poró");
+      // A mesma linha, nas duas receitas, continua apontando para o ingrediente renomeado.
+      for (const r of [curryId, alhoEOleo!.id]) expect(await linha(r, velho)).not.toBeNull();
+    }));
+
+  it("fundir de dentro da receita deduplica a linha e preserva a curada à mão", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const r = await curry();
+      const velho = await idDe("grão-de-bico");
+      await db.from("ingredients").insert({ canonical_name: "grão de bico" });
+      const novo = await idDe("grão de bico");
+      await db.from("recipe_ingredients").insert({
+        recipe_id: r, ingredient_id: novo, raw_text: "1 xícara", source: "manual" });
+      expect((await renomearIngrediente(velho, "grão de bico")).tipo).toBe("fundido");
+      expect(await linha(r, velho)).toBeNull();
+      expect(await linha(r, novo)).toMatchObject({ raw_text: "1 xícara", source: "manual" });
     }));
 });

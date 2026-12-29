@@ -275,6 +275,19 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   });
   await expect(modoDePreparo.getByRole("listitem")).toHaveText([passo1, passo2]);
 
+  // Renomear o ingrediente a partir da receita, e de volta (a passada roda de novo).
+  const nomeArroz = page.getByLabel("Novo nome de arroz", { exact: true });
+  await nomeArroz.fill("arroz branco");
+  await page.locator("li").filter({ has: nomeArroz }).getByRole("button", { name: "Renomear" }).click();
+  // Escopado em <main> pelo mesmo motivo da despensa: o indicador de dev do Next e um role=status.
+  await expect(page.locator("main").getByRole("status")).toContainText("arroz branco");
+  await expect(page.getByLabel("Texto de arroz branco", { exact: true })).toBeVisible();
+
+  await page.getByLabel("Novo nome de arroz branco", { exact: true }).fill("arroz");
+  await page.locator("li").filter({ has: page.getByLabel("Novo nome de arroz branco", { exact: true }) })
+    .getByRole("button", { name: "Renomear" }).click();
+  await expect(page.getByLabel("Texto de arroz", { exact: true })).toBeVisible();
+
   // Colar transcrição: vai para a fila do worker, não vira receita na hora.
   await page.getByLabel("Transcrição").fill("bate o ovo, mistura com o arroz, leva ao forno");
   await page.getByRole("button", { name: "Enviar transcrição" }).click();
