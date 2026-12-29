@@ -1,0 +1,137 @@
+import { describe, expect, it } from "vitest";
+import { getDb } from "@/lib/supabase/db";
+import { idDe, seedCenario, withDb } from "./helpers/db";
+import { fundirIngrediente } from "@/lib/renomear";
+
+const existe = async (nome: string) => {
+  const { count } = await getDb().from("ingredients")
+    .select("*", { count: "exact", head: true }).eq("canonical_name", nome);
+  return (count ?? 0) > 0;
+};
+const linhaDaReceita = async (recipeId: string, ingredientId: string) => {
+  const { data } = await getDb().from("recipe_ingredients").select("*")
+    .eq("recipe_id", recipeId).eq("ingredient_id", ingredientId).maybeSingle();
+  return data as Record<string, unknown> | null;
+};
+
+describe("fundir_ingrediente", () => {
+  it("move as linhas de receita, apaga o antigo e deixa o nome antigo como apelido", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const velho = await idDe("grão-de-bico");
+      await db.from("ingredients").insert({ canonical_name: "grão de bico" });
+      const novo = await idDe("grão de bico");
+      const d = await fundirIngrediente(velho, novo);
+      expect(d.receitas).toEqual([]);
+      expect(await existe("grão-de-bico")).toBe(false);
+      const { data: ap } = await db.from("ingredient_aliases").select("ingredient_id").eq("alias", "grão-de-bico").single();
+      expect(ap!.ingredient_id).toBe(novo);
+      const { count } = await db.from("recipe_ingredients")
+        .select("*", { count: "exact", head: true }).eq("ingredient_id", novo);
+      expect(count).toBe(1);
+    }));
+
+  // Review Focus 3: ingredient_aliases.ingredient_id é on delete cascade.
+  it("os apelidos do antigo migram, em vez de sumirem com o cascade", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const velho = await idDe("grão-de-bico");
+      await db.from("ingredient_aliases").insert({ ingredient_id: velho, alias: "grao de bico cozido" });
+      await db.from("ingredients").insert({ canonical_name: "grão de bico" });
+      const novo = await idDe("grão de bico");
+      await fundirIngrediente(velho, novo);
+      const { data } = await db.from("ingredient_aliases").select("ingredient_id").eq("alias", "grao de bico cozido").single();
+      expect(data!.ingredient_id).toBe(novo);
+    }));
+
+  it("na mesma receita, a linha manual sobrevive inteira e a auto é descartada com aviso", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const { data: rec } = await db.from("recipes").select("id").eq("title", "Curry de grão-de-bico").single();
+      const velho = await idDe("grão-de-bico");
+      await db.from("ingredients").insert({ canonical_name: "grão de bico" });
+      const novo = await idDe("grão de bico");
+      // A linha do nome novo é dela (manual, com texto); a do antigo veio da extração.
+      await db.from("recipe_ingredients").insert({
+        recipe_id: rec!.id, ingredient_id: novo, raw_text: "1 xícara, de molho", quantity: 1,
+        unit: "xícara", source: "manual" });
+      await db.from("recipe_ingredients").update({ raw_text: "200g de grão", quantity: 200, unit: "g" })
+        .eq("recipe_id", rec!.id).eq("ingredient_id", velho);
+
+      const d = await fundirIngrediente(velho, novo);
+      expect(await linhaDaReceita(rec!.id, novo)).toMatchObject({
+        raw_text: "1 xícara, de molho", unit: "xícara", source: "manual" });
+      expect(d.receitas).toEqual([
+        { titulo: "Curry de grão-de-bico", campos: ["raw_text", "quantity", "unit"] }]);
+    }));
+
+  it("entre duas linhas auto na mesma receita, fica a mais completa", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const { data: rec } = await db.from("recipes").select("id").eq("title", "Curry de grão-de-bico").single();
+      const velho = await idDe("grão-de-bico");
+      await db.from("ingredients").insert({ canonical_name: "grão de bico" });
+      const novo = await idDe("grão de bico");
+      await db.from("recipe_ingredients").insert({ recipe_id: rec!.id, ingredient_id: novo });
+      await db.from("recipe_ingredients").update({ raw_text: "200g", quantity: 200, unit: "g" })
+        .eq("recipe_id", rec!.id).eq("ingredient_id", velho);
+      const d = await fundirIngrediente(velho, novo);
+      expect(await linhaDaReceita(rec!.id, novo)).toMatchObject({ raw_text: "200g", unit: "g" });
+      // A perdedora (a `auto` vazia) não tinha campo nenhum com conteúdo a descartar.
+      expect(d.receitas).toEqual([{ titulo: "Curry de grão-de-bico", campos: [] }]);
+    }));
+
+  it("a despensa vira uma linha: fica a quantidade do sobrevivente, e a outra é avisada", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const velho = await idDe("abóbora"); // está na despensa pelo seedCenario
+      await db.from("pantry").update({ quantity: "meio pacote" }).eq("ingredient_id", velho);
+      await db.from("ingredients").insert({ canonical_name: "jerimum" });
+      const novo = await idDe("jerimum");
+      await db.from("pantry").insert({ ingredient_id: novo, quantity: "2 un" });
+      const d = await fundirIngrediente(velho, novo);
+      expect(d.anotacao).toBe("meio pacote");
+      const { data } = await db.from("pantry").select("ingredient_id, quantity");
+      expect(data).toContainEqual({ ingredient_id: novo, quantity: "2 un" });
+      expect(data!.filter((p) => p.ingredient_id === novo)).toHaveLength(1);
+    }));
+
+  it("despensa só do antigo: a linha migra inteira, sem descarte", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const velho = await idDe("abóbora");
+      await db.from("pantry").update({ quantity: "meio pacote" }).eq("ingredient_id", velho);
+      await db.from("ingredients").insert({ canonical_name: "jerimum" });
+      const novo = await idDe("jerimum");
+      const d = await fundirIngrediente(velho, novo);
+      expect(d.anotacao).toBeNull();
+      const { data } = await db.from("pantry").select("quantity").eq("ingredient_id", novo).single();
+      expect(data!.quantity).toBe("meio pacote");
+    }));
+
+  // A decisão 2 do desenho: carregar a marcação junto marcaria prato vegetariano como carne,
+  // e em assumed_basics faria o ingrediente sumir da conta de faltantes de TODAS as receitas.
+  it("a marcação de no-list e de básico do antigo é descartada, e o relatório diz", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const velho = await idDe("grão-de-bico");
+      await db.from("no_list").insert({ ingredient_id: velho });
+      await db.from("assumed_basics").insert({ ingredient_id: velho });
+      await db.from("ingredients").insert({ canonical_name: "grão de bico" });
+      const novo = await idDe("grão de bico");
+      const d = await fundirIngrediente(velho, novo);
+      expect(d).toMatchObject({ no_list: true, basico: true });
+      const { count: n1 } = await db.from("no_list")
+        .select("*", { count: "exact", head: true }).eq("ingredient_id", novo);
+      const { count: n2 } = await db.from("assumed_basics")
+        .select("*", { count: "exact", head: true }).eq("ingredient_id", novo);
+      expect([n1, n2]).toEqual([0, 0]);
+    }));
+
+  it("fundir um ingrediente com ele mesmo é recusado", () =>
+    withDb(async () => {
+      await seedCenario();
+      const i = await idDe("grão-de-bico");
+      await expect(fundirIngrediente(i, i)).rejects.toThrow();
+    }));
+});
