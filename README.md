@@ -140,6 +140,20 @@ Na fusão **sobrevive o ingrediente do nome novo**, e nenhum `canonical_name`
 muda. É por isso que a regra da carne não dispara ali: o nome que ela tirou da
 no-list continua fora.
 
+**O nome antigo continua valendo**, como apelido do novo. Sem isso, renomear
+soltava a palavra antiga: a reimportação daquela receita não achava mais
+`azetona`, criava um ingrediente novo com o nome velho e desfazia a correção — na
+receita que o worker ainda pode mexer, apagando a linha antes. O par duplicado
+que a funcionalidade existe para matar, voltando pela porta da importação. O
+preço, escolhido com os olhos abertos: a palavra velha fica presa ao nome novo, e
+renomear `tomate` → `tomate italiano` faz uma receita futura que diga só "tomate"
+cair no italiano. Esse defeito **aparece na tela**; o de não apelidar é calado.
+
+Corrigir só o acento ou o plural **não** guarda apelido, porque a forma
+normalizada não mudou e a palavra velha já casa. E renomear para um apelido do
+próprio ingrediente **troca qual dos nomes é o principal** — é o desfazer natural
+de um renomear anterior, sem o qual a correção não teria volta.
+
 ---
 
 ## Estado

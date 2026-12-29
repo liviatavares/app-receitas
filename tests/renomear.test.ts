@@ -3,6 +3,7 @@ import { getDb } from "@/lib/supabase/db";
 import { idDe, seedCenario, withDb } from "./helpers/db";
 import { EMAIL_PERMITIDO, comAllowlist, sessaoDe } from "./helpers/sessao";
 import { mensagemDeRenomear, renomearIngrediente } from "@/lib/renomear";
+import { resolveIngredient } from "@/lib/ingredients";
 
 const nomeDe = async (id: string) => {
   const { data } = await getDb().from("ingredients").select("canonical_name").eq("id", id).single();
@@ -15,7 +16,7 @@ describe("renomear ingrediente", () => {
       await seedCenario();
       const id = await idDe("tomate");
       expect(await renomearIngrediente(id, "  Tomate Italiano ")).toEqual(
-        { tipo: "renomeado", nome: "tomate italiano" });
+        { tipo: "renomeado", nome: "tomate italiano", apelido: "tomate" });
       expect(await nomeDe(id)).toBe("tomate italiano");
     }));
 
@@ -41,6 +42,35 @@ describe("renomear ingrediente", () => {
       expect((await renomearIngrediente(id, "Azeites")).tipo).toBe("fundido");
     }));
 
+  // Escolha dela, 29/12/2026. Sem isto, renomear "azetona" -> "azeitona" solta a palavra antiga: a
+  // reimportacao daquela receita nao acha mais `azetona`, CRIA um ingrediente novo com o nome velho
+  // e a correcao dela some — na receita que o worker ainda pode mexer, apagando a linha antes.
+  //
+  // A afirmacao e pela via que o WORKER usa (`resolveIngredient`), e nao pela tabela de apelidos:
+  // o que interessa nao e que exista uma linha, e que a palavra velha caia no ingrediente certo.
+  it("renomear deixa o nome antigo valendo, para a reimportação não desfazer a correção", () =>
+    withDb(async () => {
+      await seedCenario();
+      const id = await idDe("tomate");
+      await renomearIngrediente(id, "tomate italiano");
+      expect(await resolveIngredient("tomate")).toEqual([
+        { ingredient_id: id, canonical_name: "tomate italiano", similarity: 1 }]);
+    }));
+
+  // Corrigir acento NAO precisa de apelido: a forma normalizada nao mudou, entao a palavra velha ja
+  // casa com o canonico novo. Guardar seria uma linha que nao decide nada.
+  it("corrigir o acento não cria apelido, porque a palavra velha já casa", () =>
+    withDb(async (db) => {
+      await db.from("ingredients").insert({ canonical_name: "acucar mascavo" });
+      const id = await idDe("acucar mascavo");
+      await renomearIngrediente(id, "açúcar mascavo");
+      const { count } = await db.from("ingredient_aliases")
+        .select("*", { count: "exact", head: true }).eq("ingredient_id", id);
+      expect(count).toBe(0);
+      // E a palavra sem acento continua caindo nele, pela normalizacao.
+      expect(await resolveIngredient("acucar mascavo")).toMatchObject([{ ingredient_id: id }]);
+    }));
+
   // Review Focus 2: sem isto nasce um canônico que eclipsa o apelido sem erro nenhum.
   it("nome que hoje é apelido de outro ingrediente funde com o dono do apelido", () =>
     withDb(async (db) => {
@@ -63,13 +93,23 @@ describe("renomear ingrediente", () => {
       expect(await nomeDe(id)).toBe("tomate");
     }));
 
-  it("renomear para um apelido do próprio ingrediente não muda nada", () =>
+  // O plano tinha decidido que isto "nao muda nada", e naquele momento estava certo: apelido so
+  // nascia do "voce quis dizer". Depois que renomear passou a DEIXAR o nome antigo como apelido
+  // (escolha dela, 29/12/2026), aquela decisao tornava o renomear irreversivel — corrigiu `arroz`
+  // para `arroz branco` e nao conseguia mais voltar, porque `arroz` agora e um dos nomes dele.
+  // Entao renomear para um apelido dele mesmo passa a ser o que ela de fato pediu: trocar qual dos
+  // nomes e o principal.
+  it("renomear para um apelido dele mesmo troca qual nome é o principal", () =>
     withDb(async (db) => {
       await seedCenario();
       const id = await idDe("tomate");
       await db.from("ingredient_aliases").insert({ ingredient_id: id, alias: "tomatinho" });
-      expect(await renomearIngrediente(id, "tomatinho")).toEqual({ tipo: "sem_mudanca" });
-      expect(await nomeDe(id)).toBe("tomate");
+      expect(await renomearIngrediente(id, "tomatinho")).toEqual(
+        { tipo: "renomeado", nome: "tomatinho", apelido: "tomate" });
+      expect(await nomeDe(id)).toBe("tomatinho");
+      // E o apelido antigo some da lista: "tomatinho" nao e apelido de si mesmo.
+      const { data } = await db.from("ingredient_aliases").select("alias").eq("ingredient_id", id);
+      expect((data ?? []).map((a) => a.alias)).toEqual(["tomate"]);
     }));
 
   // Review Focus 1.
@@ -91,8 +131,10 @@ describe("renomear ingrediente", () => {
     withDb(async (db) => {
       await db.from("ingredients").insert({ canonical_name: "acucar mascavo" });
       const id = await idDe("acucar mascavo");
+      // `apelido: null` aqui NAO e detalhe: e a prova de que corrigir acento nao guarda apelido,
+      // porque a palavra velha ja casa pela normalizacao.
       expect(await renomearIngrediente(id, "açúcar mascavo")).toEqual(
-        { tipo: "renomeado", nome: "açúcar mascavo" });
+        { tipo: "renomeado", nome: "açúcar mascavo", apelido: null });
       expect(await nomeDe(id)).toBe("açúcar mascavo");
     }));
 
@@ -166,8 +208,16 @@ describe("mensagemDeRenomear", () => {
   const vazio = { receitas: [], anotacao: null, no_list: false, basico: false };
 
   it("renomeado", () =>
-    expect(mensagemDeRenomear({ tipo: "renomeado", nome: "farinha de trigo" }))
+    expect(mensagemDeRenomear({ tipo: "renomeado", nome: "farinha de trigo", apelido: null }))
       .toBe('Agora é "farinha de trigo", em todo o app.'));
+
+  // Ela so pode tirar um apelido que ela sabe que existe. Sem esta frase, a escolha de 29/12/2026
+  // (o nome antigo continua valendo) aconteceria sem ela ver — e foi justamente "o que falha
+  // visivel e melhor que o que falha calado" que decidiu aquela escolha.
+  it("renomeado dizendo que o nome antigo continua valendo", () =>
+    expect(mensagemDeRenomear({ tipo: "renomeado", nome: "azeitona", apelido: "azetona" }))
+      .toBe('Agora é "azeitona", em todo o app. "azetona" continua valendo para ele, '
+        + "para uma reimportação não desfazer a correção."));
 
   it("sem mudança", () =>
     expect(mensagemDeRenomear({ tipo: "sem_mudanca" })).toBe("Esse já é o nome."));
