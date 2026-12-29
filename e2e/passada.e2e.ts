@@ -58,6 +58,10 @@ function vigiar(page: Page) {
 
 test.beforeAll(async () => {
   await apagarIngrediente("azeitona");
+  // Os nomes que a passada CRIA renomeando: sem isto, uma passada interrompida no meio deixa
+  // "azeitona preta" no banco e a seguinte funde em vez de renomear.
+  await apagarIngrediente("azeitona preta");
+  await apagarIngrediente("arroz branco");
 });
 
 test("home: as três faixas, busca e filtro por etiqueta", async ({ page }) => {
@@ -132,6 +136,22 @@ test("despensa: autofoco, datalist, adicionar, cancelar o diálogo, remover", as
   await expect(dialogo).toBeVisible();
   await dialogo.getByRole("button", { name: /Não, criar/ }).click();
   await expect(dialogo).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remover azeitona" })).toBeVisible();
+
+  // Renomear vale em todo o app, e a tela diz o que aconteceu.
+  const nome = page.getByLabel("Novo nome de azeitona", { exact: true });
+  await nome.fill("azeitona preta");
+  await page.locator("li").filter({ has: nome }).getByRole("button", { name: "Renomear" }).click();
+  // Escopado em <main>: o indicador de dev do Next 16 e ele proprio um `role="status"`
+  // (`<span role="status" data-indicator-status>Rendering...</span>`), e vive fora do <main>. Sem o
+  // escopo, `getByRole("status")` acha dois e o modo estrito derruba o caso — medido aqui.
+  await expect(page.locator("main").getByRole("status")).toContainText("azeitona preta");
+  await expect(page.getByRole("button", { name: "Remover azeitona preta" })).toBeVisible();
+
+  // E de volta, para a passada poder rodar de novo.
+  await page.getByLabel("Novo nome de azeitona preta", { exact: true }).fill("azeitona");
+  await page.locator("li").filter({ has: page.getByLabel("Novo nome de azeitona preta", { exact: true }) })
+    .getByRole("button", { name: "Renomear" }).click();
   await expect(page.getByRole("button", { name: "Remover azeitona" })).toBeVisible();
 
   // Remover tira da lista.

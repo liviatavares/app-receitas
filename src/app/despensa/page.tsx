@@ -1,6 +1,9 @@
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { getDb } from "@/lib/supabase/db";
 import SeletorIngrediente, { type AcoesSeletor } from "@/components/SeletorIngrediente";
+import RenomearIngrediente from "@/components/RenomearIngrediente";
+import { mensagemDeRenomear, renomearIngrediente } from "@/lib/renomear";
 import { adicionarItem, confirmarApelido, criarNovoIngrediente, removerItem } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +37,33 @@ async function remover(formData: FormData) {
   revalidatePath("/despensa");
 }
 
-export default async function Despensa() {
+// O nome do ingrediente e um so: renomear aqui muda tambem em /ajustes e nas receitas da home,
+// entao as tres revalidam. Mandar o resultado pela URL, e nao devolve-lo, e o que permite este
+// formulario ser de servidor: a mensagem sobrevive ao redirect sem estado de cliente nenhum.
+async function renomear(formData: FormData) {
+  "use server";
+  let mensagem: string;
+  try {
+    const r = await renomearIngrediente(
+      String(formData.get("ingredient_id")),
+      String(formData.get("nome") ?? ""),
+    );
+    mensagem = mensagemDeRenomear(r);
+  } catch (e) {
+    mensagem = e instanceof Error ? e.message : String(e);
+  }
+  revalidatePath("/despensa");
+  revalidatePath("/ajustes");
+  revalidatePath("/");
+  redirect(`/despensa?aviso=${encodeURIComponent(mensagem)}`);
+}
+
+export default async function Despensa({
+  searchParams,
+}: {
+  searchParams: Promise<{ aviso?: string }>;
+}) {
+  const { aviso } = await searchParams;
   const db = getDb();
   const [itens, ingredientes] = await Promise.all([
     db.from("pantry").select("ingredient_id, quantity, ingredients(canonical_name)"),
@@ -54,6 +83,7 @@ export default async function Despensa() {
   return (
     <main>
       <h1>Despensa</h1>
+      {aviso && <p role="status">{aviso}</p>}
       <SeletorIngrediente
         acoes={acoes}
         sugestoes={(ingredientes.data ?? []).map((i) => i.canonical_name as string)}
@@ -70,6 +100,7 @@ export default async function Despensa() {
                 {i.nome}
                 {i.anotacao && <small> ({i.anotacao})</small>}
               </span>
+              <RenomearIngrediente id={i.id} nome={i.nome} acao={renomear} />
               <form action={remover}>
                 <input type="hidden" name="ingredient_id" value={i.id} />
                 <button type="submit" aria-label={`Remover ${i.nome}`}>

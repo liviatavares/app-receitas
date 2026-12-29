@@ -1,6 +1,9 @@
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { getDb } from "@/lib/supabase/db";
 import SeletorIngrediente, { type AcoesSeletor } from "@/components/SeletorIngrediente";
+import RenomearIngrediente from "@/components/RenomearIngrediente";
+import { mensagemDeRenomear, renomearIngrediente } from "@/lib/renomear";
 import {
   basicoAdicionarPorNome,
   confirmarApelidoBasico,
@@ -54,6 +57,26 @@ async function tirarDaNoList(formData: FormData) {
   revalidatePath("/ajustes");
 }
 
+// UMA so funcao para as duas listas: renomear nao depende de qual lista mostrou o nome. Igual a da
+// despensa, de proposito — as duas revalidam as tres telas porque o nome e um so em todas elas.
+async function renomear(formData: FormData) {
+  "use server";
+  let mensagem: string;
+  try {
+    const r = await renomearIngrediente(
+      String(formData.get("ingredient_id")),
+      String(formData.get("nome") ?? ""),
+    );
+    mensagem = mensagemDeRenomear(r);
+  } catch (e) {
+    mensagem = e instanceof Error ? e.message : String(e);
+  }
+  revalidatePath("/despensa");
+  revalidatePath("/ajustes");
+  revalidatePath("/");
+  redirect(`/ajustes?aviso=${encodeURIComponent(mensagem)}`);
+}
+
 type Item = { id: string; nome: string };
 
 async function ler(tabela: "assumed_basics" | "no_list"): Promise<Item[]> {
@@ -67,13 +90,27 @@ async function ler(tabela: "assumed_basics" | "no_list"): Promise<Item[]> {
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
-function Lista({ itens, acao, vazio }: { itens: Item[]; acao: (f: FormData) => Promise<void>; vazio: string }) {
+// `Lista` fica funcao LOCAL deste arquivo: as duas listas daqui sao identicas, e a da despensa nao
+// e (tem anotacao de quantidade). Extrair um componente de lista compartilhado seria abstrair por
+// cima de duas coisas diferentes — o que de fato se compartilha e o formulario de renomear.
+function Lista({
+  itens,
+  acao,
+  renomear,
+  vazio,
+}: {
+  itens: Item[];
+  acao: (f: FormData) => Promise<void>;
+  renomear: (f: FormData) => Promise<void>;
+  vazio: string;
+}) {
   if (itens.length === 0) return <p>{vazio}</p>;
   return (
     <ul>
       {itens.map((i) => (
         <li key={i.id} className="item">
           <span>{i.nome}</span>
+          <RenomearIngrediente id={i.id} nome={i.nome} acao={renomear} />
           <form action={acao}>
             <input type="hidden" name="ingredient_id" value={i.id} />
             <button type="submit" aria-label={`Remover ${i.nome}`}>
@@ -86,7 +123,12 @@ function Lista({ itens, acao, vazio }: { itens: Item[]; acao: (f: FormData) => P
   );
 }
 
-export default async function Ajustes() {
+export default async function Ajustes({
+  searchParams,
+}: {
+  searchParams: Promise<{ aviso?: string }>;
+}) {
+  const { aviso } = await searchParams;
   const [basicos, noList, ingredientes] = await Promise.all([
     ler("assumed_basics"),
     ler("no_list"),
@@ -98,6 +140,7 @@ export default async function Ajustes() {
   return (
     <main>
       <h1>Ajustes</h1>
+      {aviso && <p role="status">{aviso}</p>}
 
       <section>
         <h2>Básicos presumidos ({basicos.length})</h2>
@@ -111,7 +154,7 @@ export default async function Ajustes() {
           rotuloCampo="Ingrediente presumido"
           rotuloBotao="Presumir"
         />
-        <Lista itens={basicos} acao={tirarBasico} vazio="Nenhum básico presumido." />
+        <Lista itens={basicos} acao={tirarBasico} renomear={renomear} vazio="Nenhum básico presumido." />
       </section>
 
       <section>
@@ -126,7 +169,7 @@ export default async function Ajustes() {
           rotuloCampo="Ingrediente da no-list"
           rotuloBotao="Adicionar à no-list"
         />
-        <Lista itens={noList} acao={tirarDaNoList} vazio="A no-list está vazia." />
+        <Lista itens={noList} acao={tirarDaNoList} renomear={renomear} vazio="A no-list está vazia." />
       </section>
     </main>
   );
