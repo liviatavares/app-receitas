@@ -13,7 +13,7 @@ const anonKey = process.env.SUPABASE_ANON_KEY!;
 const TABELAS = [
   "recipes", "ingredients", "ingredient_aliases", "recipe_ingredients", "pantry",
   "assumed_basics", "no_list", "tags", "recipe_tags", "import_queue", "app_allowlist",
-  "nome_restrito",
+  "nome_restrito", "conta_como", "nao_conta_como",
 ];
 
 const service = createServiceClient();

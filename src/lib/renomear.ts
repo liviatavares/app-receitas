@@ -17,6 +17,12 @@ export type Descartado = {
   anotacao: string | null;
   no_list: boolean;
   basico: boolean;
+  /**
+   * O `canonical_name` do lado geral que o antigo tinha e que se perdeu na fusão — só quando o
+   * sobrevivente já tinha um OUTRO. Chama-se `geral`, e não `tipo`, porque `ResultadoRenomear`
+   * usa `tipo` como discriminante: dois `tipo` lado a lado seria armadilha de leitura.
+   */
+  geral: string | null;
 };
 
 /**
@@ -195,6 +201,9 @@ export function mensagemDeRenomear(r: ResultadoRenomear): string {
   }
   if (d.no_list) perdas.push("a marcação da no-list do nome antigo");
   if (d.basico) perdas.push("a marcação de básico presumido do nome antigo");
+  // Por último na lista: é a perda mais abstrata das quatro, e a que ela mais facilmente refaz
+  // (um clique em Ajustes). Dizer QUAL era o lado geral é o que torna refazer possível.
+  if (d.geral !== null) perdas.push(`que o nome antigo resolvia "${d.geral}"`);
 
   if (perdas.length === 0) return `Juntei com "${r.nome}". Nada se perdeu.`;
   return `Juntei com "${r.nome}". Descartei: ${perdas.join("; ")}.`;

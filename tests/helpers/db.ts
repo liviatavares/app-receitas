@@ -216,3 +216,68 @@ export async function idDaTag(nome: string): Promise<string> {
   if (!data) throw new Error(`etiqueta "${nome}" não existe`);
   return data.id;
 }
+
+/**
+ * O fixture dos PARES ("uma resolve a outra"), somado ao `seedCenario`.
+ *
+ * Fixture próprio, e não mais linhas no `seedCenario`, de propósito: `ranking.test.ts` afirma
+ * listas exatas de receitas por etiqueta e por busca, e `matching.test.ts` afirma `missing_names`
+ * exato. Somar receita ao fixture compartilhado quebraria testes que não têm nada a ver com
+ * pares. Quem chama este aqui é só quem precisa destes nomes.
+ *
+ * Os nomes são os casos reais dela, medidos na base em 29/12/2026: o genérico que ela tem em
+ * versão específica (`batata` × `batata inglesa`), os dois irmãos por um pai que ainda não existe
+ * (`queijo parmesão` × `queijo ralado`), a parte pelo todo (`gema` × `ovo`) e os irmãos que NÃO
+ * se cobrem (`leite condensado` × `leite desnatado`).
+ */
+export async function seedParaPares(): Promise<void> {
+  const db = getDb();
+  const nomes = [
+    "batata", "batata inglesa",
+    "queijo mussarela", "queijo ralado", "queijo parmesão",
+    "leite", "leite desnatado", "leite condensado",
+    "gema", "açúcar refinado",
+    "bacon",
+  ];
+  check(
+    await db.from("ingredients").upsert(
+      nomes.map((canonical_name) => ({ canonical_name })),
+      { onConflict: "canonical_name" },
+    ),
+    "seedParaPares: inserir ingredients",
+  );
+  const ing = new Map(
+    check(await db.from("ingredients").select("id, canonical_name"), "seedParaPares: ler ingredients")
+      .map((r: { id: string; canonical_name: string }) => [r.canonical_name, r.id] as const),
+  );
+  const id = (nome: string) => {
+    const v = ing.get(nome);
+    if (!v) throw new Error(`seedParaPares: "${nome}" não existe`);
+    return v;
+  };
+
+  // Uma receita por caso, sem etiqueta: etiqueta entraria nas listas exatas de ranking.test.ts.
+  const receitas: { titulo: string; ingredientes: string[] }[] = [
+    { titulo: "Esfirra de batata", ingredientes: ["batata"] },
+    { titulo: "Torta de couve-flor", ingredientes: ["queijo parmesão"] },
+    { titulo: "Pudim", ingredientes: ["açúcar refinado", "leite condensado"] },
+    { titulo: "Esfirra caseira", ingredientes: ["leite"] },
+    { titulo: "Pão de alho recheado", ingredientes: ["gema"] },
+  ];
+  for (const r of receitas) {
+    const [row] = check(
+      await db.from("recipes").insert({
+        title: r.titulo,
+        status: "complete",
+        source_url: `https://exemplo.test/${encodeURIComponent(r.titulo)}`,
+      }).select("id"),
+      `seedParaPares: inserir ${r.titulo}`,
+    ) as { id: string }[];
+    check(
+      await db.from("recipe_ingredients").insert(
+        r.ingredientes.map((n) => ({ recipe_id: row.id, ingredient_id: id(n), optional: false })),
+      ),
+      `seedParaPares: ingredientes de ${r.titulo}`,
+    );
+  }
+}

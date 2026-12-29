@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+import { getDb } from "@/lib/supabase/db";
+import { idDe, seedCenario, seedParaPares, withDb } from "./helpers/db";
+import { fundirIngrediente } from "@/lib/renomear";
+
+/**
+ * As duas tabelas de "uma resolve a outra", e a fusão passando a conhecê-las.
+ *
+ * O que estes testes guardam é o que o desenho chama de descarte silencioso: fundir dois
+ * ingredientes move despensa, receitas, no-list e básicos do antigo para o sobrevivente, e
+ * apagaria a relação em silêncio se ninguém olhasse.
+ */
+
+/** O canonical_name do lado geral de um ingrediente, ou null. */
+const geralDe = async (filho: string): Promise<string | null> => {
+  const { data } = await getDb()
+    .from("conta_como")
+    .select("geral_id, ingredients!conta_como_geral_id_fkey(canonical_name)")
+    .eq("ingredient_id", filho)
+    .maybeSingle();
+  return data ? (data.ingredients as unknown as { canonical_name: string }).canonical_name : null;
+};
+
+const semear = async () => {
+  await seedCenario();
+  await seedParaPares();
+};
+
+describe("conta_como", () => {
+  it("um ingrediente não pode contar como ele mesmo", () =>
+    withDb(async (db) => {
+      await semear();
+      const id = await idDe("tomate");
+      const { error } = await db.from("conta_como").insert({ ingredient_id: id, geral_id: id });
+      // 23514 = violação de `check`. Sem o código, "a tabela não existe" também passaria.
+      expect(error?.code).toBe("23514");
+    }));
+
+  it("um filho tem um lado geral só: ligar de novo substitui, não duplica", () =>
+    withDb(async (db) => {
+      await semear();
+      const filho = await idDe("queijo mussarela");
+      const { error } = await db.from("conta_como").insert([
+        { ingredient_id: filho, geral_id: await idDe("leite") },
+        { ingredient_id: filho, geral_id: await idDe("tomate") },
+      ]);
+      // 23505 = violação de unicidade, aqui a chave primária em `ingredient_id`.
+      expect(error?.code).toBe("23505");
+    }));
+});
+
+describe("fundir com conta_como", () => {
+  // Review Focus 1.
+  it("lados gerais diferentes: o do sobrevivente fica, e o descarte entra no relatório", () =>
+    withDb(async (db) => {
+      await semear();
+      const antigo = await idDe("queijo ralado");
+      const vivo = await idDe("queijo mussarela");
+      await db.from("conta_como").insert([
+        { ingredient_id: antigo, geral_id: await idDe("leite") },
+        { ingredient_id: vivo, geral_id: await idDe("tomate") },
+      ]);
+      const r = await fundirIngrediente(antigo, vivo);
+      expect(r.geral).toBe("leite");
+      expect(await geralDe(vivo)).toBe("tomate");
+    }));
+
+  it("só o antigo tem lado geral: a linha migra, e o relatório não acusa perda", () =>
+    withDb(async (db) => {
+      await semear();
+      const antigo = await idDe("queijo ralado");
+      const vivo = await idDe("queijo mussarela");
+      await db.from("conta_como").insert({ ingredient_id: antigo, geral_id: await idDe("leite") });
+      const r = await fundirIngrediente(antigo, vivo);
+      expect(r.geral).toBeNull();
+      expect(await geralDe(vivo)).toBe("leite");
+    }));
+
+  it("mesmo lado geral nos dois: nada se perde e nada é relatado", () =>
+    withDb(async (db) => {
+      await semear();
+      const antigo = await idDe("queijo ralado");
+      const vivo = await idDe("queijo mussarela");
+      const g = await idDe("leite");
+      await db.from("conta_como").insert([
+        { ingredient_id: antigo, geral_id: g },
+        { ingredient_id: vivo, geral_id: g },
+      ]);
+      expect((await fundirIngrediente(antigo, vivo)).geral).toBeNull();
+      expect(await geralDe(vivo)).toBe("leite");
+    }));
+
+  // Review Focus 2: sem isto o `check` aborta a transação inteira e a fusão falha.
+  it("o antigo era o lado geral DO sobrevivente: a relação some em vez de virar auto-referência", () =>
+    withDb(async (db) => {
+      await semear();
+      const antigo = await idDe("queijo ralado");
+      const vivo = await idDe("queijo mussarela");
+      await db.from("conta_como").insert({ ingredient_id: vivo, geral_id: antigo });
+      await fundirIngrediente(antigo, vivo);
+      expect(await geralDe(vivo)).toBeNull();
+    }));
+
+  it("o antigo era o lado geral de um TERCEIRO: o terceiro passa a apontar para o sobrevivente", () =>
+    withDb(async (db) => {
+      await semear();
+      const antigo = await idDe("queijo ralado");
+      const vivo = await idDe("queijo mussarela");
+      const terceiro = await idDe("tomate");
+      await db.from("conta_como").insert({ ingredient_id: terceiro, geral_id: antigo });
+      await fundirIngrediente(antigo, vivo);
+      expect(await geralDe(terceiro)).toBe("queijo mussarela");
+    }));
+
+  // Anti-goal: a marcação da no-list NÃO atravessa a relação, em nenhum sentido. A implementação
+  // não encosta em `no_list`, então este teste guarda contra a mudança FUTURA que encostasse.
+  it("ligar um par não mexe na no-list de nenhum dos dois", () =>
+    withDb(async (db) => {
+      await semear();
+      const carne = await idDe("bacon");
+      const filho = await idDe("queijo mussarela");
+      const antes = await db.from("no_list").select("ingredient_id");
+      await db.from("conta_como").insert({ ingredient_id: filho, geral_id: carne });
+      const depois = await db.from("no_list").select("ingredient_id");
+      expect(depois.data).toEqual(antes.data);
+    }));
+
+  it("recusa duplicada não aborta a fusão", () =>
+    withDb(async (db) => {
+      await semear();
+      const antigo = await idDe("queijo ralado");
+      const vivo = await idDe("queijo mussarela");
+      const g = await idDe("leite");
+      await db.from("nao_conta_como").insert([
+        { ingredient_id: antigo, geral_id: g },
+        { ingredient_id: vivo, geral_id: g },
+      ]);
+      await expect(fundirIngrediente(antigo, vivo)).resolves.toBeTruthy();
+    }));
+});

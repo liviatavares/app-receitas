@@ -33,6 +33,11 @@ export const TABELAS = [
   "recipes",
   "recipe_ingredients",
   "recipe_tags",
+  // `conta_como` e `nao_conta_como` apontam para `ingredients` com `on delete cascade`: o reset,
+  // ao apagar todo ingrediente fora dos nove básicos, leva os pares junto. Sem elas aqui, uma
+  // restauração devolveria os ingredientes e perderia as relações que ela confirmou uma a uma.
+  "conta_como",
+  "nao_conta_como",
 ] as const;
 
 /**
@@ -44,6 +49,8 @@ export const TABELAS = [
  * só não contam para decidir se vale gravar.
  */
 const TABELAS_DE_USO = [
+  "conta_como",
+  "nao_conta_como",
   "import_queue",
   "ingredient_aliases",
   "no_list",

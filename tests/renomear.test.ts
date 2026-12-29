@@ -205,11 +205,25 @@ describe("a carne no renomear", () => {
 });
 
 describe("mensagemDeRenomear", () => {
-  const vazio = { receitas: [], anotacao: null, no_list: false, basico: false };
+  const vazio = { receitas: [], anotacao: null, no_list: false, basico: false, geral: null };
 
   it("renomeado", () =>
     expect(mensagemDeRenomear({ tipo: "renomeado", nome: "farinha de trigo", apelido: null }))
       .toBe('Agora é "farinha de trigo", em todo o app.'));
+
+  // O par que a fusão jogou fora. Ela refaz com um clique em Ajustes — mas só se souber QUAL era.
+  it("fundido dizendo que o par do nome antigo se perdeu", () =>
+    expect(mensagemDeRenomear({
+      tipo: "fundido", nome: "queijo mussarela",
+      descartado: { ...vazio, geral: "leite" },
+    })).toBe('Juntei com "queijo mussarela". Descartei: que o nome antigo resolvia "leite".'));
+
+  it("fundido dizendo o par junto das outras perdas, nesta ordem", () =>
+    expect(mensagemDeRenomear({
+      tipo: "fundido", nome: "queijo mussarela",
+      descartado: { ...vazio, anotacao: "meio pacote", no_list: true, geral: "leite" },
+    })).toBe('Juntei com "queijo mussarela". Descartei: a anotação da despensa ("meio pacote"); '
+      + 'a marcação da no-list do nome antigo; que o nome antigo resolvia "leite".'));
 
   // Ela so pode tirar um apelido que ela sabe que existe. Sem esta frase, a escolha de 29/12/2026
   // (o nome antigo continua valendo) aconteceria sem ela ver — e foi justamente "o que falha
@@ -230,7 +244,7 @@ describe("mensagemDeRenomear", () => {
     expect(mensagemDeRenomear({
       tipo: "fundido", nome: "azeite",
       descartado: { receitas: [{ titulo: "Falafel", campos: ["raw_text", "quantity"] }],
-        anotacao: "meio pacote", no_list: true, basico: false },
+        anotacao: "meio pacote", no_list: true, basico: false, geral: null },
     })).toBe(
       'Juntei com "azeite". Descartei: a anotação da despensa ("meio pacote"); ' +
       'em "Falafel", o texto e a quantidade da linha repetida; a marcação da no-list do nome antigo.'));
