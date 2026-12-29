@@ -3,6 +3,14 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/lib/supabase/db";
 import SeletorIngrediente, { type AcoesSeletor } from "@/components/SeletorIngrediente";
 import RenomearIngrediente from "@/components/RenomearIngrediente";
+import Par from "@/components/Par";
+import {
+  candidatosDePar,
+  desligarPar,
+  ligarPar,
+  recusarPar,
+  resolverOuCriar,
+} from "@/lib/conta-como";
 import { mensagemDeRenomear, renomearIngrediente } from "@/lib/renomear";
 import {
   basicoAdicionarPorNome,
@@ -92,6 +100,55 @@ async function renomear(formData: FormData) {
   redirect(`/ajustes?aviso=${encodeURIComponent(mensagem)}`);
 }
 
+// As tres funcoes da secao "O que resolve o que". Revalidam TRES telas, nao duas: confirmar um par
+// muda a contagem de faltantes, e e a home que mostra essa contagem.
+//
+// Ligar termina com aviso, e nao com URL limpa como tirar/recusar: o efeito dela acontece em telas
+// que ela nao esta olhando (a home muda de faixa, a receita muda de selo). Tirar e recusar dizem o
+// que fizeram sumindo a linha, na frente dela.
+async function ligar(formData: FormData) {
+  "use server";
+  let mensagem: string;
+  try {
+    const escrito = String(formData.get("nome") ?? "");
+    const id = String(formData.get("ingredient_id") ?? "") || (await resolverOuCriar(escrito)).id;
+    const geral = await ligarPar(id, String(formData.get("geral") ?? ""));
+    const nome = String(formData.get("rotulo") ?? "") || escrito.trim().toLowerCase();
+    mensagem = `Agora "${nome}" resolve "${geral}": a receita que pede "${geral}" para de dizer que falta.`;
+  } catch (e) {
+    mensagem = e instanceof Error ? e.message : String(e);
+  }
+  revalidatePath("/ajustes");
+  revalidatePath("/");
+  redirect(`/ajustes?aviso=${encodeURIComponent(mensagem)}`);
+}
+
+async function desfazerPar(formData: FormData) {
+  "use server";
+  try {
+    await desligarPar(String(formData.get("ingredient_id")));
+  } catch (e) {
+    redirect(`/ajustes?aviso=${encodeURIComponent((e as Error).message)}`);
+  }
+  revalidatePath("/ajustes");
+  revalidatePath("/");
+  redirect("/ajustes");
+}
+
+async function naoResolve(formData: FormData) {
+  "use server";
+  try {
+    await recusarPar(
+      String(formData.get("ingredient_id")),
+      String(formData.get("geral_id")),
+    );
+  } catch (e) {
+    redirect(`/ajustes?aviso=${encodeURIComponent((e as Error).message)}`);
+  }
+  revalidatePath("/ajustes");
+  redirect("/ajustes");
+}
+
 type Item = { id: string; nome: string };
 
 async function ler(tabela: "assumed_basics" | "no_list"): Promise<Item[]> {
@@ -101,6 +158,34 @@ async function ler(tabela: "assumed_basics" | "no_list"): Promise<Item[]> {
     .map((i) => ({
       id: i.ingredient_id as string,
       nome: (i.ingredients as unknown as { canonical_name: string }).canonical_name,
+    }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+}
+
+type ParSalvo = { id: string; nome: string; geral: string };
+
+// As duas pontas sao a MESMA tabela, entao cada lado precisa dizer por qual chave estrangeira
+// entrou: sem os nomes das constraints o PostgREST nao sabe qual `ingredients` e qual.
+async function lerPares(): Promise<ParSalvo[]> {
+  const { data, error } = await getDb()
+    .from("conta_como")
+    .select(
+      "ingredient_id, filho:ingredients!conta_como_ingredient_id_fkey(canonical_name), " +
+        "geral:ingredients!conta_como_geral_id_fkey(canonical_name)",
+    );
+  if (error) throw new Error(`conta_como: ${error.message}`);
+  // O `select` montado por concatenação não é literal, e sem literal o cliente não deriva o tipo
+  // do embed; a forma está logo acima, na própria consulta.
+  type Linha = {
+    ingredient_id: string;
+    filho: { canonical_name: string };
+    geral: { canonical_name: string };
+  };
+  return ((data ?? []) as unknown as Linha[])
+    .map((p) => ({
+      id: p.ingredient_id,
+      nome: p.filho.canonical_name,
+      geral: p.geral.canonical_name,
     }))
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
@@ -144,10 +229,12 @@ export default async function Ajustes({
   searchParams: Promise<{ aviso?: string }>;
 }) {
   const { aviso } = await searchParams;
-  const [basicos, noList, ingredientes] = await Promise.all([
+  const [basicos, noList, ingredientes, pares, propostos] = await Promise.all([
     ler("assumed_basics"),
     ler("no_list"),
     getDb().from("ingredients").select("canonical_name").order("canonical_name"),
+    lerPares(),
+    candidatosDePar(),
   ]);
   if (ingredientes.error) throw new Error(`ingredientes: ${ingredientes.error.message}`);
   const sugestoes = (ingredientes.data ?? []).map((i) => i.canonical_name as string);
@@ -196,6 +283,78 @@ export default async function Ajustes({
           rotuloBotao="Adicionar à no-list"
         />
         <Lista itens={noList} acao={tirarDaNoList} renomear={renomear} vazio="A no-list está vazia." />
+      </section>
+
+      <section className="painel">
+        <h2>
+          O que resolve o quê <span className="contagem">{pares.length}</span>
+        </h2>
+        <p>
+          Pares que valem na <em>sua</em> cozinha: quando você tem um, o app para de dizer que
+          falta o outro. Não é apelido — apelido é o mesmo ingrediente com dois nomes. Aqui são
+          dois ingredientes diferentes, e um deles resolve o outro.
+        </p>
+
+        {pares.length === 0 ? (
+          <p className="vazio">Nenhum par ainda.</p>
+        ) : (
+          <ul className="itens">
+            {pares.map((p) => (
+              <Par key={p.id} id={p.id} nome={p.nome} geral={p.geral} acao={desfazerPar} />
+            ))}
+          </ul>
+        )}
+
+        {propostos.length > 0 && (
+          <ul className="itens">
+            {propostos.map((c) => (
+              <li key={`${c.ingredient_id}-${c.geral_id}`} className="proposta">
+                <p>
+                  <strong>{c.nome}</strong> e <strong>{c.geral}</strong> — na sua cozinha, uma
+                  resolve a outra?
+                </p>
+                <p className="consequencia">
+                  Confirmando: a receita que pede <strong>{c.geral}</strong> passa a dizer que
+                  você tem <strong>{c.nome}</strong>, em vez de dizer que falta.
+                </p>
+                <div className="respostas">
+                  <form action={ligar}>
+                    <input type="hidden" name="ingredient_id" value={c.ingredient_id} />
+                    <input type="hidden" name="geral" value={c.geral} />
+                    <input type="hidden" name="rotulo" value={c.nome} />
+                    <button type="submit" aria-label={`Resolve: ${c.nome} e ${c.geral}`}>
+                      Resolve
+                    </button>
+                  </form>
+                  <form action={naoResolve}>
+                    <input type="hidden" name="ingredient_id" value={c.ingredient_id} />
+                    <input type="hidden" name="geral_id" value={c.geral_id} />
+                    <button type="submit" aria-label={`Não resolve: ${c.nome} e ${c.geral}`}>
+                      Não resolve
+                    </button>
+                  </form>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <form action={ligar} className="par-a-mao">
+          <label>
+            Ingrediente
+            <input name="nome" list="ingredientes-do-par" required />
+          </label>
+          <label>
+            Resolve quando a receita pede
+            <input name="geral" list="ingredientes-do-par" required />
+          </label>
+          <datalist id="ingredientes-do-par">
+            {sugestoes.map((n) => (
+              <option key={n} value={n} />
+            ))}
+          </datalist>
+          <button type="submit">Ligar</button>
+        </form>
       </section>
     </main>
   );

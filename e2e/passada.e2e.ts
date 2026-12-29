@@ -201,6 +201,20 @@ test("ajustes: básicos presumidos e no-list", async ({ page }) => {
   await basicos.getByRole("button", { name: "Presumir" }).click();
   await expect(basicos.getByRole("group", { name: "Você quis dizer?" })).toHaveCount(0);
   await expect(remover).toBeVisible();
+
+  // Os pares que o app propõe: confirmar um vale em todo o app.
+  const secao = page.locator("section").filter({
+    has: page.getByRole("heading", { name: "O que resolve o quê", level: 2 }) });
+  await expect(secao).toBeVisible();
+  await secao.getByLabel("Ingrediente", { exact: true }).fill("queijo mussarela");
+  await secao.getByLabel("Resolve quando a receita pede", { exact: true }).fill("queijo");
+  await secao.getByRole("button", { name: "Ligar" }).click();
+  await expect(page.locator("main").getByRole("status")).toContainText("queijo");
+  await expect(secao.getByRole("button", { name: "Desfazer queijo mussarela" })).toBeVisible();
+
+  // E desfazer volta ao estado anterior, para a passada rodar de novo.
+  await secao.getByRole("button", { name: "Desfazer queijo mussarela" }).click();
+  await expect(secao.getByRole("button", { name: "Desfazer queijo mussarela" })).toHaveCount(0);
 });
 
 test("receita: etiqueta, correção manual e transcrição colada", async ({ page }) => {

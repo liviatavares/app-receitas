@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/supabase/db";
-import { createIngredient, resolveIngredient } from "@/lib/ingredients";
+import { createIngredient, resolveIngredient, type Ingredient } from "@/lib/ingredients";
 import { limpar } from "@/lib/adicionar";
 
 export type Candidato = {
@@ -19,6 +19,19 @@ async function nomeDe(id: string): Promise<string> {
 }
 
 /**
+ * Acha o ingrediente pelo nome digitado, e só cria se não houver exato. Exportada porque a tela
+ * de Ajustes pede os DOIS lados por nome: o par escrito à mão não tem id nenhum em mãos.
+ */
+export async function resolverOuCriar(nomeDigitado: string): Promise<Ingredient> {
+  const nome = limpar(nomeDigitado).toLowerCase();
+  const achados = await resolveIngredient(nome);
+  const exato = achados.length === 1 && achados[0].similarity === 1 ? achados[0] : null;
+  return exato
+    ? { id: exato.ingredient_id, canonical_name: exato.canonical_name }
+    : await createIngredient(nome);
+}
+
+/**
  * Liga `ingredientId` ao lado geral chamado `geralNome` e devolve o canonical_name dele.
  * Mesmo caminho de `adicionarIngrediente`: resolve primeiro, cria só se não achou exato — o
  * lado geral do exemplo dela (`queijo`) não existe como ingrediente, medido em 29/12/2026.
@@ -27,12 +40,7 @@ async function nomeDe(id: string): Promise<string> {
  * um ingrediente tem um lado geral só. Erro aqui obrigaria ela a desligar antes de corrigir.
  */
 export async function ligarPar(ingredientId: string, geralNome: string): Promise<string> {
-  const nome = limpar(geralNome).toLowerCase();
-  const achados = await resolveIngredient(nome);
-  const exato = achados.length === 1 && achados[0].similarity === 1 ? achados[0] : null;
-  const geral = exato
-    ? { id: exato.ingredient_id, canonical_name: exato.canonical_name }
-    : await createIngredient(nome);
+  const geral = await resolverOuCriar(geralNome);
 
   if (geral.id === ingredientId) {
     throw new Error(`"${geral.canonical_name}" é o próprio ingrediente: nada a resolver.`);

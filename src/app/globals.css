@@ -1049,3 +1049,52 @@ main.login h1 {
   margin: 0;
   font: var(--titulo-pagina);
 }
+
+/* ---------------------------------------------------------------------------
+ * O par proposto: uma pergunta com duas respostas, não uma linha de lista. Por
+ * isso empilha, em vez de usar `.item`: a consequência precisa ser lida ANTES
+ * de ela clicar, e numa linha ela ficaria espremida entre os dois botões.
+ * ------------------------------------------------------------------------- */
+.proposta {
+  display: grid;
+  gap: var(--espaco-8);
+  padding: var(--espaco-16);
+  background: var(--fundo-superficie);
+  border: 1px solid var(--borda-padrao);
+  border-radius: var(--raio-campo);
+}
+
+.proposta p {
+  margin: 0;
+}
+
+/* A consequência é apoio: ela decide pela pergunta, confere pela consequência. */
+.proposta .consequencia {
+  font: var(--texto-apoio);
+  color: var(--texto-secundario);
+}
+
+.proposta .respostas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espaco-8);
+}
+
+/* Dois campos e um botão: empilha no celular, porque "Resolve quando a receita
+ * pede" não cabe ao lado de nada numa tela de 320 px. */
+.par-a-mao {
+  display: grid;
+  gap: var(--espaco-8);
+  margin-top: var(--espaco-16);
+}
+
+.par-a-mao label {
+  display: grid;
+  gap: var(--espaco-8);
+  font: var(--texto-rotulo);
+  color: var(--texto-secundario);
+}
+
+.par-a-mao button {
+  justify-self: start;
+}
