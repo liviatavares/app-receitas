@@ -9,6 +9,10 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    // A passada de navegador compila no distDir dela (veja next.config.ts). É a
+    // mesma saída de build do `.next`, e varrê-la enche a tela de erro em código
+    // gerado.
+    ".next-e2e/**",
     "out/**",
     "build/**",
     "next-env.d.ts",

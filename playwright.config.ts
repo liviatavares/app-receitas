@@ -42,11 +42,14 @@ export default defineConfig({
     // Nunca reaproveitar: um servidor já de pé na 3100 não é prova de que serve
     // este código, nem este banco.
     reuseExistingServer: false,
-    timeout: 60_000,
+    // Primeira compilação num distDir frio: mais folga que os 60 s de antes.
+    timeout: 120_000,
     // O Next lê `.env.local` sozinho, e `.env.local` aponta para o banco DELA.
     // O que já está em process.env tem precedência sobre os arquivos .env, então
     // é aqui que o servidor da passada aprende qual banco é o dele.
     env: {
+      // Lock próprio: sem isto o Next recusa o segundo dev no mesmo diretório.
+      NEXT_DIST_DIR: ".next-e2e",
       NEXT_PUBLIC_SUPABASE_URL: process.env.SUPABASE_URL ?? "",
       NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY ?? "",
     },
