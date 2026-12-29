@@ -7,6 +7,13 @@ export type Linha = {
   required_count: number;
   missing_count: number;
   missing_names: string[];
+  /**
+   * O terceiro estado: obrigatórios que ela resolve com OUTRO tipo (o lado geral, ou um irmão
+   * por ele). Não entram em `missing_count` — decisão dela, 29/12/2026 — e por isso a tela
+   * precisa nomeá-los: é a única pista de que vai sair diferente.
+   */
+  outro_tipo_count: number;
+  outro_tipo_names: string[];
   /** Ingredientes da receita (inclusive opcionais) que estão na no-list. */
   no_list_hits: string[];
 };

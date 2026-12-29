@@ -10,6 +10,9 @@ export type DistanceRow = {
   required_count: number;
   missing_count: number;
   missing_names: string[];
+  /** O terceiro estado: obrigatórios que a despensa resolve por `conta_como`, não por identidade. */
+  outro_tipo_count: number;
+  outro_tipo_names: string[];
   no_list_hits: string[];
 };
 
