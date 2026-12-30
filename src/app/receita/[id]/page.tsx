@@ -228,7 +228,14 @@ export default async function Receita(
     await alternarEtiqueta(id, String(formData.get("tag_id")));
     revalidatePath(caminho);
     revalidatePath("/");
-    redirect(caminho);
+    // SEM `redirect` aqui, de propósito. As etiquetas ficam logo abaixo do formulário de Título e
+    // Modo de preparo, e um `redirect` — mesmo para esta mesma página — faz o roteador trocar a
+    // árvore da rota: os campos voltam ao que está gravado e o que ela digitou e ainda não salvou
+    // se perde. Medido: com o `redirect`, o texto digitado era apagado pelo clique na etiqueta;
+    // sem ele, a revalidação redesenha no lugar e o que está no campo continua lá.
+    // O `redirect` segue nas outras ações por causa do reenvio num F5 depois de um POST feito antes
+    // da hidratação. Aqui o preço era perder trabalho dela a cada etiqueta, e o reenvio de um
+    // alternar apenas religa o que ela acabou de desligar, à vista dela.
   }
   async function colar(formData: FormData) {
     "use server";

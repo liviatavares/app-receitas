@@ -30,6 +30,14 @@ export type SeletorIngredienteProps = {
   rotuloBotao?: string;
   /** Texto do <label> do campo. Padrão: "Ingrediente". */
   rotuloCampo?: string;
+  /**
+   * Pedir o foco do campo assim que o componente nasce. Padrão: true, que é o certo na despensa,
+   * onde o seletor é a primeira coisa da tela e adicionar vários itens seguidos é o uso.
+   * Em `/ajustes` é false: lá o seletor fica no alto de uma página longa e TODA ação da página o
+   * faz nascer de novo, então o foco automático arrastava a tela de volta ao topo enquanto ela
+   * mexia nos pares lá embaixo.
+   */
+  focoAoMontar?: boolean;
 };
 
 type Pendente = { nome: string; quantidade?: string; candidatos: Candidato[] };
@@ -40,6 +48,7 @@ export default function SeletorIngrediente({
   comQuantidade = false,
   rotuloBotao = "Adicionar",
   rotuloCampo = "Ingrediente",
+  focoAoMontar = true,
 }: SeletorIngredienteProps) {
   const idLista = useId();
   const [nome, setNome] = useState("");
@@ -51,9 +60,11 @@ export default function SeletorIngrediente({
 
   // Adicionar vários itens seguidos é o uso real: devolve o foco ao campo quando
   // a gravação termina e não há pergunta aberta (o campo fica desabilitado antes).
+  // Este efeito também dispara na montagem, e é por isso que `focoAoMontar` existe.
   useEffect(() => {
+    if (!focoAoMontar) return;
     if (!ocupado && pendente === null) campo.current?.focus();
-  }, [ocupado, pendente]);
+  }, [focoAoMontar, ocupado, pendente]);
 
   function terminar() {
     setNome("");
