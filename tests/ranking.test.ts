@@ -36,7 +36,7 @@ describe("ranking por distância", () => {
   it("receita incomplete que tem ingredientes continua no ranking", () => {
     const base = {
       recipe_id: "x", title: "Parcial", title_norm: "parcial", tags: [],
-      required_count: 2, missing_count: 0, missing_names: [], no_list_hits: [],
+      required_count: 2, missing_count: 0, missing_names: [], no_list_hits: [], nolist_names: [],
       outro_tipo_count: 0, outro_tipo_names: [],
     };
     const g = agruparPorDistancia([
@@ -49,7 +49,7 @@ describe("ranking por distância", () => {
   it("receita failed COM ingredientes também fica fora (o status sozinho a exclui)", () => {
     const base = {
       recipe_id: "f", title: "Quebrada com ingredientes", title_norm: "quebrada com ingredientes",
-      tags: [], required_count: 2, missing_count: 0, missing_names: [], no_list_hits: [],
+      tags: [], required_count: 2, missing_count: 0, missing_names: [], no_list_hits: [], nolist_names: [],
       outro_tipo_count: 0, outro_tipo_names: [],
     };
     const g = agruparPorDistancia([{ ...base, status: "failed" }]);
@@ -88,7 +88,7 @@ describe("ranking por distância", () => {
 describe("precisamDeVoce: o que o ranking deixa de fora continua alcançável", () => {
   const base = {
     title: "x", title_norm: "x", tags: [], required_count: 2, missing_count: 0,
-    missing_names: [], no_list_hits: [], outro_tipo_count: 0, outro_tipo_names: [],
+    missing_names: [], no_list_hits: [], nolist_names: [], outro_tipo_count: 0, outro_tipo_names: [],
   };
   const linha = (recipe_id: string, status: Linha["status"], required_count = 2): Linha =>
     ({ ...base, recipe_id, status, required_count });

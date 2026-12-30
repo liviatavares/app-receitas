@@ -63,6 +63,10 @@ export default async function Receita(
   // própria, o cartão poderia dizer "falta leite" e a receita dizer que você tem.
   const linha = ((dist.data ?? []) as Linha[]).find((r) => r.recipe_id === id);
   const faltantes = new Set(linha?.missing_names ?? []);
+  // Os que não contam como faltantes porque ela não usa aquilo. Vêm em coluna PRÓPRIA do banco, e
+  // não de `no_list_hits`: aquela lista inclui o que ela tem, e a linha de `cominho` na despensa
+  // diria "você não usa" em vez de "você tem".
+  const naNoList = new Set(linha?.nolist_names ?? []);
   const lista = ((itens.data ?? []) as unknown as Ingrediente[]).sort((a, b) =>
     a.ingredients.canonical_name.localeCompare(b.ingredients.canonical_name, "pt-BR"),
   );
@@ -273,6 +277,13 @@ export default async function Receita(
                   ) : cobertoPor.has(nome) ? (
                     <p className="selo troca">
                       <Icone nome="troca" /> Você tem {cobertoPor.get(nome)} no lugar
+                    </p>
+                  ) : naNoList.has(nome) ? (
+                    /* Sem este selo a linha ficaria MUDA: desde 0021 o que está na no-list e ela
+                       não tem não é faltante nem "tem", e um ingrediente sem selo nenhum pareceria
+                       esquecido pelo app. A contagem ignora; a tela diz por quê. */
+                    <p className="selo nolist">
+                      <Icone nome="nolist" /> Você não usa isso
                     </p>
                   ) : (
                     <p className="selo pronta">

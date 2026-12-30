@@ -14,6 +14,8 @@ export type DistanceRow = {
   outro_tipo_count: number;
   outro_tipo_names: string[];
   no_list_hits: string[];
+  /** Obrigatórios da no-list que ela não tem: fora da contagem de faltantes. */
+  nolist_names: string[];
 };
 
 function check<T>(res: { data: T; error: { message: string } | null }, what: string): NonNullable<T> {

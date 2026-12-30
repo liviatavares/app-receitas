@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import { byTitle, distances, idDe, seedCenario, seedParaPares, withDb } from "./helpers/db";
 import { ligarPar } from "@/lib/conta-como";
+import { agruparPorDistancia } from "@/lib/ranking";
+import { avisosDaReceita, avisosDeNomes } from "@/lib/avisos";
 
 describe("recipe_distances", () => {
   it("classifica receitas por quantos ingredientes faltam", () =>
@@ -150,5 +152,55 @@ describe("recipe_distances com conta_como", () => {
       await ligarPar(await idDe("queijo parmesão"), "queijo");
       await naDespensa(db, "queijo ralado");
       expect(byTitle(await distances(), "Torta de couve-flor").missing_count).toBe(0);
+    }));
+});
+
+/**
+ * A no-list fora do "falta X coisas". Decisão dela, 29/12/2026, com o porquê na mesma frase: "se
+ * algum dos faltantes estiver na no-list não adiciona ao 'falta x coisas', já que não vou botar na
+ * receita de todo jeito".
+ *
+ * O que estes testes guardam é o limite da decisão: o que ela TEM continua sendo "tem" (um
+ * ingrediente da no-list na despensa não vira "você não usa"), e o aviso "contém X" não muda —
+ * tirar da contagem não pode virar tirar da tela.
+ */
+describe("recipe_distances com a no-list", () => {
+  it("faltante que está na no-list sai da contagem e entra em nolist_names", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      await db.from("no_list").insert({ ingredient_id: await idDe("massa folhada") });
+      const r = byTitle(await distances(), "Torta de palmito");
+      expect(r.missing_count).toBe(0);
+      expect(r.missing_names).toEqual([]);
+      expect(r.nolist_names).toEqual(["massa folhada"]);
+      expect(r.no_list_hits).toEqual(["massa folhada"]);
+    }));
+
+  it("ingrediente da no-list que ela TEM continua sendo 'tem', não 'nolist'", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      await db.from("no_list").insert({ ingredient_id: await idDe("ovo") });
+      const r = byTitle(await distances(), "Omelete de espinafre");
+      expect(r.missing_count).toBe(0);
+      expect(r.nolist_names).toEqual([]);
+      expect(r.no_list_hits).toEqual(["ovo"]);
+    }));
+
+  it("a receita cujos faltantes são TODOS da no-list entra em 'dá pra fazer agora'", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      for (const n of ["grão-de-bico", "leite de coco"]) {
+        await db.from("no_list").insert({ ingredient_id: await idDe(n) });
+      }
+      expect(agruparPorDistancia(await distances()).agora.map((r) => r.title))
+        .toContain("Curry de grão-de-bico");
+    }));
+
+  it("o aviso da no-list não muda com a contagem", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      await db.from("no_list").insert({ ingredient_id: await idDe("massa folhada") });
+      const r = byTitle(await distances(), "Torta de palmito");
+      expect(await avisosDaReceita(r.recipe_id)).toEqual(avisosDeNomes(r.no_list_hits));
     }));
 });
