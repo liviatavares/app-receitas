@@ -17,6 +17,11 @@ você preencher tem de estar legível dentro do raw_text daquele ingrediente. Se
 citar, não há ingrediente.
 - canonical_name: o nome genérico, em minúsculas e no singular, sem quantidade, marca ou \
 adjetivo de preparo (ex.: "leite de coco", "ovo", "tomate").
+- canonical_name vai SEMPRE em português do Brasil, mesmo quando a fonte está em outro idioma: \
+"potato" vira canonical_name="batata", "olive oil" vira "azeite", "all-purpose flour" vira \
+"farinha de trigo". O raw_text daquele ingrediente continua sendo a citação da fonte, no idioma \
+dela — quem é traduzido é só o nome genérico. Sem equivalente em português, deixe o nome como a \
+fonte o diz ("tahine", "shoyu").
 - quantity e unit só quando a fonte os disser. optional=true só se a fonte disser que é opcional.
 - Número dito por extenso é número dito: "dois dentes de alho" → quantity=2, unit="dente"; \
 "meio limão" → quantity=0.5, unit="unidade". O que não é número — "um tanto", "um pouco", "um fio", \
@@ -41,9 +46,11 @@ Também é receita_encontrada=false se a fonte não traz receita alguma (letra d
 música, vídeo só de montagem, conversa sem comida). Nesse caso title, servings e instructions são \
 null e as listas vão vazias. Não force uma receita onde não há.
 
-IDIOMA: o pedido informa o idioma detectado da fonte. Extraia no idioma da própria fonte. Não \
-traduza: nem título, nem ingredientes, nem modo de preparo. Se a fonte está em espanhol, a \
-receita sai em espanhol.
+IDIOMA: o pedido informa o idioma detectado da fonte. Extraia no idioma da própria fonte: título, \
+modo de preparo e raw_text saem como a fonte os diz — se a fonte está em espanhol, a receita sai em \
+espanhol. A ÚNICA exceção é canonical_name, que vai sempre em português do Brasil (acima), porque \
+é por ele que a despensa e as receitas se encontram: "potato" e "batata" em idiomas diferentes \
+viram dois ingredientes, e o app passa a dizer que falta o que ela tem em casa.
 
 ETIQUETAS (tags): o pedido traz a lista fechada de etiquetas que existem. Escolha só dentre elas, \
 com a grafia exata, e só as que a fonte sustenta. Nenhuma serve? Lista vazia. Não crie etiquetas.

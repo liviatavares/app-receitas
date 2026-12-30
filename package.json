@@ -11,7 +11,8 @@
     "test:env": "bash scripts/gen-env-test.sh",
     "db:test": "supabase start --workdir supabase-test",
     "db:test:stop": "supabase stop --workdir supabase-test",
-    "test:navegador": "playwright test"
+    "test:navegador": "playwright test",
+    "test:worker": "bash scripts/test-worker.sh"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

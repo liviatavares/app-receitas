@@ -116,13 +116,16 @@ REGRAS_DO_PROMPT = {
     "não converter unidade": "Não converta",
     "meio quilo fica em kg": 'quantity=0.5, unit="kg", não 500 g',
     "raw_text é citação": "raw_text é citação, não resumo",
+    "canonical_name sempre em português": "canonical_name vai SEMPRE em português do Brasil",
+    "exemplo de nome traduzido": '"potato" vira canonical_name="batata"',
+    "a citação não é traduzida": "O raw_text daquele ingrediente continua sendo a citação da fonte",
     "quantidade tem de estar legível no raw_text": "Toda quantidade que você preencher tem de estar legível",
     "sem trecho a citar não há ingrediente": "Se não houver trecho a citar, não há ingrediente",
     "limiar positivo de receita": "true só quando a fonte dá, no mínimo, os ingredientes de um prato",
     "na dúvida, false": "Na dúvida entre false e uma receita que você teria de completar, escolha false",
     "regra nº 1 repetida no fim": "Antes de responder: todo campo preenchido tem de estar na fonte. Na dúvida, null.",
     "faixa de porção": "faixa como \"4 a 6\" → escolha o menor",
-    "não traduzir": "Não traduza",
+    "título e preparo saem no idioma da fonte": "modo de preparo e raw_text saem como a fonte os diz",
     "a receita pode nascer incompleta": "A receita pode nascer incompleta",
 }
 

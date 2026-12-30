@@ -588,3 +588,16 @@ def test_carne_gravada_pelo_worker_entra_na_no_list_e_vegetariano_nao(cli):
 
     assert na_no_list("linguiça") == 1
     assert na_no_list("carne de caju") == 0
+
+
+def test_o_preparo_nasce_com_um_periodo_por_linha(cli):
+    """A tela numera a lista POR LINHA. Vindo num parágrafo só, a receita toda vira um passo e ela
+    tinha de entrar em cada uma para dar enter em cada ponto final."""
+    url = "https://exemplo.test/periodos"
+    gravacao.gravar(cli, url=url, transcricao=None, extraida=receita_com(
+        [("ovo", 2)], title="Bolo simples",
+        instructions="Bata os ovos. Junte a farinha. Leve ao forno por 40 min.",
+    ))
+    assert linha_recipes(cli, url)["instructions"] == (
+        "Bata os ovos.\nJunte a farinha.\nLeve ao forno por 40 min."
+    )

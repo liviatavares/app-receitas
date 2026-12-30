@@ -13,6 +13,8 @@ from urllib.parse import urlparse
 
 from supabase import Client
 
+from worker.passos import em_linhas
+
 log = logging.getLogger("worker.gravacao")
 
 _PLATAFORMAS = {"tiktok.com": "tiktok", "instagram.com": "instagram", "youtube.com": "youtube",
@@ -162,7 +164,10 @@ def gravar(cli: Client, *, url: str, extraida, transcricao: str | None, legenda:
     existente = _por_url(cli, url)
     campos = {}
     if extraida.receita_encontrada:
-        campos = {"title": extraida.title, "servings": extraida.servings, "instructions": extraida.instructions}
+        # `em_linhas`: a tela numera a lista de passos POR LINHA, e o preparo chega num parágrafo
+        # só. Sem isto ela entrava em cada receita para dar enter em cada ponto final.
+        campos = {"title": extraida.title, "servings": extraida.servings,
+                  "instructions": em_linhas(extraida.instructions)}
 
     if existente is None:
         # A linha só nasce depois de a extração ter voltado; `status` é recalculado ao fim.
