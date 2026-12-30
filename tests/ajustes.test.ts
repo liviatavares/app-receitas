@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { withDb, seedCenario, seedParaPares, distances, byTitle, idDe } from "./helpers/db";
 import { getDb } from "@/lib/supabase/db";
 import { createIngredient } from "@/lib/ingredients";
-import { avisosDaReceita, avisosDeNomes, trocasDaReceita } from "@/lib/avisos";
+import { avisosDaReceita, avisosDeNomes, substitutos, trocasDaReceita } from "@/lib/avisos";
 import { ligarPar, paresAgrupados } from "@/lib/conta-como";
 import {
   adicionarBasico,
@@ -141,7 +141,50 @@ describe("trocasDaReceita", () => {
       if (error) throw new Error(error.message);
       const r = byTitle(await distances(), "Torta de couve-flor");
       expect(await trocasDaReceita(r.recipe_id)).toEqual([
-        { pede: "queijo parmesão", tem: "queijo ralado" },
+        { pede: "queijo parmesão", tem: ["queijo ralado"], por: "tipo" },
+      ]);
+    }));
+
+  /**
+   * O pedido dela de 30/12/2026: "ovo resolve clara E gema". Com um ovo só na despensa, as duas
+   * linhas da receita de pavê têm de dizer que ela tem — e nomear o ovo, que é o que ela vai pegar.
+   */
+  it("pede clara e gema, e um ovo só cobre as duas", () =>
+    withDb(async (db) => {
+      await semear();
+      await db.from("ingredients").insert({ canonical_name: "clara" });
+      const { data } = await db.from("recipes").select("id").eq("title", "Pão de alho recheado");
+      const receita = (data as { id: string }[])[0].id;
+      await db.from("recipe_ingredients")
+        .insert({ recipe_id: receita, ingredient_id: await idDe("clara"), raw_text: "clara" });
+      const ovo = await idDe("ovo");
+      await db.from("pantry").insert({ ingredient_id: ovo });
+      await ligarPar(ovo, "gema");
+      await ligarPar(ovo, "clara");
+
+      const r = byTitle(await distances(), "Pão de alho recheado");
+      expect(r.missing_names).not.toContain("gema");
+      expect(r.missing_names).not.toContain("clara");
+      expect(await trocasDaReceita(receita)).toEqual([
+        { pede: "clara", tem: ["ovo"], por: "par" },
+        { pede: "gema", tem: ["ovo"], por: "par" },
+      ]);
+    }));
+
+  it("duas coisas da casa cobrindo o mesmo pedido são nomeadas as duas", () =>
+    withDb(async (db) => {
+      await semear();
+      // `queijo ralado` e `queijo mussarela` na despensa, os dois resolvendo `queijo parmesão`.
+      await db.from("pantry").insert([
+        { ingredient_id: await idDe("queijo ralado") },
+        { ingredient_id: await idDe("queijo mussarela") },
+      ]);
+      await ligarPar(await idDe("queijo ralado"), "queijo parmesão");
+      await ligarPar(await idDe("queijo mussarela"), "queijo parmesão");
+
+      const r = byTitle(await distances(), "Torta de couve-flor");
+      expect(await trocasDaReceita(r.recipe_id)).toEqual([
+        { pede: "queijo parmesão", tem: ["queijo mussarela", "queijo ralado"], por: "par" },
       ]);
     }));
 
@@ -160,7 +203,7 @@ describe("trocasDaReceita", () => {
       if (error) throw new Error(error.message);
       const r = byTitle(await distances(), "Pudim");
       expect(await trocasDaReceita(r.recipe_id)).toContainEqual(
-        { pede: "açúcar refinado", tem: "açúcar" },
+        { pede: "açúcar refinado", tem: ["açúcar"], por: "tipo" },
       );
     }));
 
@@ -178,7 +221,7 @@ describe("trocasDaReceita", () => {
       expect(r.missing_names).not.toContain("batata");
       expect(r.outro_tipo_names).not.toContain("batata");
       expect(await trocasDaReceita(r.recipe_id)).toContainEqual(
-        { pede: "batata", tem: "batata inglesa" },
+        { pede: "batata", tem: ["batata inglesa"], por: "par" },
       );
     }));
 
@@ -233,4 +276,14 @@ describe("pares agrupados", () => {
       await seedCenario();
       expect(await paresAgrupados()).toEqual([]);
     }));
+});
+
+describe("substitutos", () => {
+  // A frase da linha quando mais de uma coisa da casa cobre o mesmo pedido. Nomear todos faria a
+  // linha mais longa que o ingrediente num celular de 390.
+  it("um nome é o nome", () => expect(substitutos(["ovo"])).toBe("ovo"));
+  it("dois viram uma escolha", () => expect(substitutos(["clara", "ovo"])).toBe("clara ou ovo"));
+  it("três ou mais viram o primeiro e a conta", () =>
+    expect(substitutos(["clara", "gema", "ovo"])).toBe("clara e mais 2"));
+  it("nenhum é frase vazia", () => expect(substitutos([])).toBe(""));
 });

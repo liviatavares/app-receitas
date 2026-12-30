@@ -29,7 +29,28 @@ export function avisosDeNomes(nomes: string[]): string[] {
   return [...new Set(nomes)].sort((a, b) => a.localeCompare(b, "pt-BR")).map((n) => `contém ${n}`);
 }
 
-export type Troca = { pede: string; tem: string };
+/**
+ * Uma linha da receita que ela consegue fazer sem ter o nome exato.
+ *
+ * `tem` é LISTA porque desde a 0023 várias coisas da casa podem cobrir o mesmo pedido (`clara` e
+ * `ovo` cobrindo a `clara` da receita). `por` separa os dois casos, que a tela diz diferente:
+ * `"par"` é "algo que ela tem resolve o que a receita pede" — ela tem, ponto; `"tipo"` é o terceiro
+ * estado, "tem outro tipo da mesma coisa", que a tela continua dizendo com "no lugar".
+ */
+export type Troca = { pede: string; tem: string[]; por: "par" | "tipo" };
+
+/**
+ * A frase que nomeia o substituto na linha: um nome, "clara ou ovo", ou "clara e mais 2".
+ *
+ * Nomear todos faria a linha mais longa que o próprio ingrediente num celular de 390 — e a partir
+ * de três a lista deixa de ajudar a decidir. A ordem vem de quem chama, alfabética.
+ */
+export function substitutos(nomes: string[]): string {
+  if (nomes.length === 0) return "";
+  if (nomes.length === 1) return nomes[0];
+  if (nomes.length === 2) return `${nomes[0]} ou ${nomes[1]}`;
+  return `${nomes[0]} e mais ${nomes.length - 1}`;
+}
 
 /**
  * As trocas de uma receita: para cada obrigatório que caiu em "tem outro tipo", QUEM o cobre.
@@ -97,9 +118,12 @@ export async function trocasDeNomes(
   }
   const nomeDe = new Map((ids.data ?? []).map((i) => [i.id as string, i.canonical_name as string]));
   const idDe = new Map((ids.data ?? []).map((i) => [i.canonical_name as string, i.id as string]));
-  const geralDe = new Map(
-    (pares.data ?? []).map((p) => [p.ingredient_id as string, p.geral_id as string]),
-  );
+  // Multimapa desde a 0023: um ingrediente dela resolve várias palavras.
+  const geraisDe = new Map<string, string[]>();
+  for (const p of pares.data ?? []) {
+    const quem = p.ingredient_id as string;
+    geraisDe.set(quem, [...(geraisDe.get(quem) ?? []), p.geral_id as string]);
+  }
   const emCasa = new Set([
     ...(despensa.data ?? []).map((p) => p.ingredient_id as string),
     ...(basicos.data ?? []).map((b) => b.ingredient_id as string),
@@ -114,30 +138,43 @@ export async function trocasDeNomes(
     // O que ela tem pelo nome exato não é troca nenhuma: é o que a receita pede.
     if (emCasa.has(id)) continue;
 
+    const nomes = (ids: string[]) => [...new Set(ids)]
+      .map((x) => nomeDe.get(x))
+      .filter((n): n is string => n !== undefined)
+      .sort((a, b) => a.localeCompare(b, "pt-BR"));
+
     // Caso TEM por par: algo que ela tem conta como o que a receita pede. Vem primeiro porque é
-    // o sentido que a tela de Ajustes propõe, e portanto o mais comum na base dela.
-    const porPar = (pares.data ?? [])
-      .filter((p) => p.geral_id === id)
-      .map((p) => p.ingredient_id as string)
-      .find((filho) => emCasa.has(filho));
-    if (porPar) {
-      const nomePar = nomeDe.get(porPar);
-      if (nomePar) trocas.push({ pede, tem: nomePar });
+    // o sentido que a tela de Ajustes propõe, e portanto o mais comum na base dela. TODOS os que
+    // cobrem, e não o primeiro que aparecer: com `ovo` e `clara` em casa cobrindo a `clara` da
+    // receita, dizer um nome só esconderia o outro — e a ordem dependeria da ordem das linhas.
+    const porPar = nomes(
+      (pares.data ?? [])
+        .filter((p) => p.geral_id === id && emCasa.has(p.ingredient_id as string))
+        .map((p) => p.ingredient_id as string),
+    );
+    if (porPar.length > 0) {
+      trocas.push({ pede, tem: porPar, por: "par" });
       continue;
     }
 
-    const geral = geralDe.get(id);
-    if (!geral) continue;
-    // Primeiro o próprio lado geral, depois um irmão: é a ordem em que ela pensaria. "Pede
-    // parmesão, tenho queijo" vem antes de "pede parmesão, tenho ralado".
-    const cobre = emCasa.has(geral)
-      ? geral
-      : (pares.data ?? [])
-          .filter((p) => p.geral_id === geral && p.ingredient_id !== id)
-          .map((p) => p.ingredient_id as string)
-          .find((irmao) => emCasa.has(irmao));
-    const nome = cobre ? nomeDe.get(cobre) : undefined;
-    if (nome) trocas.push({ pede, tem: nome });
+    // Terceiro estado: ela tem OUTRO TIPO da mesma coisa. Primeiro os próprios lados gerais do que
+    // a receita pede, e só se nenhum estiver em casa, os irmãos — é a ordem em que ela pensaria:
+    // "pede parmesão, tenho queijo" vem antes de "pede parmesão, tenho ralado".
+    const gerais = geraisDe.get(id) ?? [];
+    if (gerais.length === 0) continue;
+    const emCasaGerais = nomes(gerais.filter((g) => emCasa.has(g)));
+    const irmaos = nomes(
+      (pares.data ?? [])
+        .filter((p) =>
+          gerais.includes(p.geral_id as string) &&
+          p.ingredient_id !== id &&
+          emCasa.has(p.ingredient_id as string))
+        .map((p) => p.ingredient_id as string),
+    );
+    const cobrem = emCasaGerais.length > 0 ? emCasaGerais : irmaos;
+    if (cobrem.length > 0) trocas.push({ pede, tem: cobrem, por: "tipo" });
   }
-  return trocas;
+  // Ordem por quem a receita pede: as telas leem isto como mapa, mas uma ordem que depende da
+  // ordem das linhas do banco torna qualquer prova disto um sorteio.
+  return trocas.sort((a, b) => a.pede.localeCompare(b.pede, "pt-BR"));
 }
