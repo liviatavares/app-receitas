@@ -198,7 +198,7 @@ nav a[aria-current="page"] {
   }
 }
 
-/* Abaixo de 350 px o aperto acima ainda nao basta: so o rotulo menor faz as cinco caberem.
+/* Abaixo de 360 px o aperto acima ainda nao basta: so o rotulo menor faz as cinco caberem.
    Vale para o celular de 320; do de 390 para cima a escala do guia fica intacta. */
 @media (max-width: 360px) {
   nav a {
@@ -386,10 +386,26 @@ textarea {
   border-radius: var(--raio-campo);
 }
 
+/* O seletor: o guia desenha campo, botão e caixa marcável, e até agora o projeto não tinha
+   nenhum `<select>`. Ele é um CONTROLE, então usa o contorno de controle (`--borda-campo`) e o
+   mesmo raio e recheio do campo de texto — sem isto ele nasce com a cara do sistema operacional,
+   cinza e quadrado, no meio de uma tela que é toda do guia. */
+select {
+  max-width: 100%;
+  padding: 12px 13px;
+  font: inherit;
+  color: var(--texto-principal);
+  background: var(--fundo-superficie);
+  border: 1px solid var(--borda-campo);
+  border-radius: var(--raio-campo);
+  cursor: pointer;
+}
+
 input[type="text"]:hover,
 input[type="email"]:hover,
 input[type="search"]:hover,
 input:not([type]):hover,
+select:hover,
 textarea:hover {
   border-color: var(--texto-secundario);
 }
@@ -404,6 +420,7 @@ textarea {
 }
 
 input:focus-visible,
+select:focus-visible,
 textarea:focus-visible,
 button:focus-visible,
 summary:focus-visible,
@@ -413,6 +430,7 @@ a:focus-visible {
 }
 
 input:disabled,
+select:disabled,
 textarea:disabled,
 button:disabled {
   opacity: 0.55;
@@ -482,6 +500,19 @@ section[role="group"] button {
   background: var(--fundo-superficie);
   border-color: var(--borda-campo);
   font-weight: 400;
+}
+
+/* O seletor de linha acompanha o botão de linha, e os dois respeitam o mínimo de 40 px que a
+   biblioteca de componentes manda — com 0,9 rem e 8 px de recheio dava 36, e a tela de compras
+   é justamente a que ela usa de pé, com uma mão só. */
+li select {
+  padding: 8px 13px;
+  font-size: 0.9rem;
+}
+
+li button,
+li select {
+  min-height: 40px;
 }
 
 /* Etiqueta ligada na tela de receita. */
@@ -776,6 +807,20 @@ li > form + form {
   margin: 0 0 var(--espaco-12);
 }
 
+/* Na tela de compras o título do grupo É a receita, e leva para ela. Lê como título de cartão —
+   tinta principal, sem sublinhado até o cursor chegar —, e não como link verde no meio da lista:
+   é a mesma decisão que a home já tinha tomado para `.titulo-cartao a`. */
+.grupo > h2 a {
+  color: var(--texto-principal);
+  text-decoration: none;
+}
+
+.grupo > h2 a:hover,
+.grupo > h2 a:focus-visible {
+  color: var(--texto-principal);
+  text-decoration: underline;
+}
+
 /* A despensa separada por onde a coisa fica guardada. O bloco da secao nao ganha fundo proprio:
    ele ja vive dentro de `.grupo`, e dois fundos empilhados viram caixa dentro de caixa. O que
    separa um grupo do outro e o espaco e o titulo. */
@@ -791,18 +836,72 @@ li > form + form {
   color: var(--texto-secundario);
 }
 
-/* "Tenho parecido" e o seletor de secao sao os dois controles que a linha do faltante carrega.
-   Nenhum deles ganha destaque: o botao da linha e "comprei", e dois botoes do mesmo peso fariam
-   ela parar para escolher qual e qual no meio do mercado. */
-.tenho-parecido select,
-.tenho-parecido button {
-  font: var(--texto-rotulo);
+/* A linha da tela de compras: nome e "Comprei" na MESMA linha — é o par que ela usa no mercado,
+   e empilhados davam quatro alturas por item, cinco itens virando quatro telas de rolagem. O
+   nome encolhe e quebra; o botão nunca. */
+.linha-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espaco-8);
 }
 
-/* O seletor de secao e mais estreito que o campo de quantidade: e uma escolha entre duas ou tres
-   coisas, nao um texto livre. */
-.guardar-em select {
+.linha-item > .comprei {
+  flex: 0 0 auto;
+}
+
+/* Os controles de discordar do app ("tenho parecido") e de categorizar vêm abaixo, numa fieira
+   que quebra sozinha. Soltos, a regra de `li > form + form` jogava o segundo para a direita,
+   longe do nome a que ele pertence. */
+.acoes-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espaco-8);
+}
+
+/* "Comprei" é a ação desta tela: é o único botão que a pessoa toca no mercado, então veste os
+   tokens do botão primário em vez do botão discreto de linha. "Tenho parecido" e o seletor de
+   seção ficam discretos de propósito — dois botões do mesmo peso fariam ela parar para escolher
+   qual é qual, de pé, com o carrinho na frente. */
+.comprei button[type="submit"] {
+  color: var(--acao-sobre);
+  background: var(--acao-principal);
+  border-color: var(--acao-principal);
+  font-weight: 600;
+}
+
+.comprei button[type="submit"]:hover:not(:disabled) {
+  background: var(--acao-hover);
+  border-color: var(--acao-hover);
+}
+
+/* Dentro da linha, o respiro entre as coisas é o `gap` da coluna: a margem de baixo do apoio
+   somava com ele e deixava a seção flutuando longe do nome. */
+.item .apoio {
+  margin: 0;
+}
+
+/* Cada um dos dois formulários ocupa a largura da linha, e o seletor encolhe para o botão caber
+   ao lado dele. Sem isto, a opção mais comprida manda na largura — "fermento biológico seco para
+   pães caseiros" jogava "Tenho parecido" para a linha de baixo e cada item ganhava mais uma
+   altura de rolagem, numa tela que ela lê empurrando o carrinho. */
+.guardar-em,
+.tenho-parecido {
+  width: 100%;
+}
+
+.guardar-em select,
+.tenho-parecido select {
+  flex: 1 1 0;
   min-width: 0;
+}
+
+/* Na despensa o seletor de seção é irmão de "Salvar", não de "Remover": fica à esquerda, com o
+   resto dos controles que guardam coisa. A regra geral de `li > form + form` existe para afastar
+   o botão destrutivo do polegar, e aqui ela jogava a seção para o canto oposto do nome. */
+li > form.guardar-em {
+  justify-content: flex-start;
 }
 
 .contagem {

@@ -29,8 +29,11 @@ export default function TenhoParecido({
       <input type="hidden" name="ingredient_id" value={ingredientId} />
       {recipeId && <input type="hidden" name="recipe_id" value={recipeId} />}
       <select name="geral" defaultValue="" aria-label={`O que resolve ${nome}`}>
+        {/* Curto de propósito: ao lado do botão "Tenho parecido" esta opção repetia o rótulo e,
+            num celular de 390, era ela quem definia a largura do seletor — a frase saía cortada
+            no meio ("tenho parecido.") e parecia erro de digitação. */}
         <option value="" disabled>
-          tenho parecido…
+          escolha…
         </option>
         {opcoes.map((o) => (
           <option key={o} value={o}>
