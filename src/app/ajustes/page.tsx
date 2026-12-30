@@ -127,7 +127,7 @@ async function ligar(formData: FormData) {
   }
   revalidatePath("/ajustes");
   revalidatePath("/");
-  redirect(`/ajustes?aviso=${encodeURIComponent(mensagem)}`);
+  redirect(`/ajustes?aviso=${encodeURIComponent(mensagem)}#pares`);
 }
 
 async function desfazerPar(formData: FormData) {
@@ -140,11 +140,11 @@ async function desfazerPar(formData: FormData) {
     if (!esquerdo || !geral) throw new Error("desfazer par: falta um dos dois lados.");
     await desligarPar(esquerdo, geral);
   } catch (e) {
-    redirect(`/ajustes?aviso=${encodeURIComponent((e as Error).message)}`);
+    redirect(`/ajustes?aviso=${encodeURIComponent((e as Error).message)}#pares`);
   }
   revalidatePath("/ajustes");
   revalidatePath("/");
-  redirect("/ajustes");
+  redirect("/ajustes#pares");
 }
 
 async function naoResolve(formData: FormData) {
@@ -155,10 +155,10 @@ async function naoResolve(formData: FormData) {
       String(formData.get("geral_id")),
     );
   } catch (e) {
-    redirect(`/ajustes?aviso=${encodeURIComponent((e as Error).message)}`);
+    redirect(`/ajustes?aviso=${encodeURIComponent((e as Error).message)}#pares`);
   }
   revalidatePath("/ajustes");
-  redirect("/ajustes");
+  redirect("/ajustes#pares");
 }
 
 type Item = { id: string; nome: string };
@@ -244,6 +244,7 @@ export default async function Ajustes({
           É uma lista de nomes, não uma categoria: tirar um item daqui faz ele voltar a contar como faltante, a não ser que esteja na despensa.
         </p>
         <SeletorIngrediente
+          focoAoMontar={false}
           acoes={acoesDe(basicoAdicionarPorNome, confirmarApelidoBasico, criarNovoBasico)}
           sugestoes={sugestoes}
           rotuloCampo="Ingrediente presumido"
@@ -261,6 +262,7 @@ export default async function Ajustes({
           (&ldquo;contém coentro&rdquo;): a receita continua na lista.
         </p>
         <SeletorIngrediente
+          focoAoMontar={false}
           acoes={acoesDe(noListAdicionarPorNome, confirmarApelidoNoList, criarNovoNoList)}
           sugestoes={sugestoes}
           rotuloCampo="Ingrediente da no-list"
@@ -269,7 +271,10 @@ export default async function Ajustes({
         <Lista itens={noList} acao={tirarDaNoList} renomear={renomear} vazio="A no-list está vazia." />
       </section>
 
-      <section className="painel">
+      {/* `id` para as ações desta seção voltarem ANCORADAS nela. Confirmar, desfazer e recusar um
+          par terminam em `redirect`, e um redirect sem âncora devolve a tela ao topo — a seção dos
+          pares é a última da página, então ela tinha de rolar tudo de novo a cada par. */}
+      <section className="painel" id="pares">
         <h2>
           O que resolve o quê{" "}
           <span className="contagem">

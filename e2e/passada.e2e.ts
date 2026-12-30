@@ -226,10 +226,18 @@ test("ajustes: básicos presumidos e no-list", async ({ page }) => {
   // à mão de propósito — é o clique que a tela oferece primeiro.
   const cartao = secao.locator("li.proposta").filter({ hasText: "queijo mussarela" }).first();
   await expect(cartao).toContainText("na sua cozinha, uma resolve a outra?");
+  // Ela fica NESTA seção depois de clicar. A seção dos pares é a última da página: cada confirmação
+  // devolvia a tela ao topo — por causa da navegação e do seletor lá em cima pedindo o foco ao
+  // nascer — e ela tinha de rolar de volta a cada par.
+  await cartao.scrollIntoViewIfNeeded();
+  const rolagemAntes = await page.evaluate(() => window.scrollY);
+  expect(rolagemAntes).toBeGreaterThan(100);
   await cartao.getByRole("button", { name: /^Resolve:/ }).click();
   await expect(page.locator("main").getByRole("status")).toContainText("queijo mussarela");
   const desfazer = secao.getByRole("button", { name: /^Desfazer queijo mussarela resolve/ });
   await expect(desfazer).toBeVisible();
+  // E a tela não voltou ao topo: o que ela estava lendo continua à vista.
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
   await desfazer.click();
   await expect(desfazer).toHaveCount(0);
 
@@ -298,7 +306,14 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   await expect(linhaParmesao.getByText("Falta em casa")).toHaveCount(0);
   await expect(linhaParmesao.getByText("Você tem", { exact: true })).toHaveCount(0);
 
-  // Ligar uma etiqueta à mão: o botão vira aria-pressed.
+  // Ligar uma etiqueta à mão: o botão vira aria-pressed — E o que ela estava escrevendo continua
+  // escrito. As etiquetas ficam logo abaixo do formulário de Título e Modo de preparo; enquanto
+  // cada clique de etiqueta era uma navegação, os dois campos voltavam ao que estava gravado e o
+  // texto ainda não salvo sumia.
+  const preparoAntes = page.getByLabel("Modo de preparo", { exact: true });
+  await expect(preparoAntes).toBeVisible();
+  await preparoAntes.fill("Escrevendo isto antes de etiquetar.");
+  await expect(preparoAntes).toHaveValue("Escrevendo isto antes de etiquetar.");
   const etiqueta = page.getByRole("button", { name: "janta" });
   const antes = await etiqueta.getAttribute("aria-pressed");
   await etiqueta.click();
@@ -306,6 +321,8 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
     "aria-pressed",
     antes === "true" ? "false" : "true",
   );
+  // DEPOIS de a etiqueta ter virado, não antes: conferir cedo demais passa olhando o DOM velho.
+  await expect(preparoAntes).toHaveValue("Escrevendo isto antes de etiquetar.");
 
   // Correção manual do texto de um ingrediente, e persiste depois do reload.
   // O nome acessível é sempre o do ingrediente, antes e depois de salvar.
