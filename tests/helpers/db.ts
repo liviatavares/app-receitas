@@ -261,7 +261,7 @@ export async function seedParaPares(): Promise<void> {
     "batata", "batata inglesa",
     "queijo mussarela", "queijo ralado", "queijo parmesão",
     "leite", "leite desnatado", "leite condensado",
-    "gema", "açúcar refinado",
+    "gema", "ovo", "açúcar refinado",
     "bacon",
   ];
   check(

@@ -229,3 +229,10 @@ export async function colarTranscricao(recipeId: string, texto: string): Promise
     .from("recipes").update({ raw_transcript: t, status: "pending", transcript_pasted_at: new Date().toISOString() }).eq("id", recipeId);
   if (error) throw new Error(`Não consegui salvar a transcrição: ${error.message}`);
 }
+
+/**
+ * O par feito da linha do faltante, aqui na receita: ela vê "Falta em casa" na gema, sabe que tem
+ * ovo, e diz isso sem sair da tela. Mesma função da tela de compras — a mesma relação não pode ser
+ * criada de dois jeitos em dois lugares.
+ */
+export { dizerQueResolve } from "@/lib/conta-como";

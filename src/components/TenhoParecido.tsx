@@ -14,16 +14,20 @@ export default function TenhoParecido({
   nome,
   opcoes,
   acao,
+  recipeId,
 }: {
   ingredientId: string;
   nome: string;
   opcoes: string[];
   acao: (formData: FormData) => Promise<void>;
+  /** Só a tela da receita manda: é para onde a ação volta depois de gravar o par. */
+  recipeId?: string;
 }) {
   if (opcoes.length === 0) return null;
   return (
     <form action={acao} className="tenho-parecido">
       <input type="hidden" name="ingredient_id" value={ingredientId} />
+      {recipeId && <input type="hidden" name="recipe_id" value={recipeId} />}
       <select name="geral" defaultValue="" aria-label={`O que resolve ${nome}`}>
         <option value="" disabled>
           tenho parecido…

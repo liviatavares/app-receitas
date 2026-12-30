@@ -9,6 +9,8 @@ import { passosDoPreparo } from "@/lib/passos";
 import RenomearIngrediente from "@/components/RenomearIngrediente";
 import { mensagemDeRenomear, renomearIngrediente } from "@/lib/renomear";
 import SeletorIngrediente, { type AcoesSeletor } from "@/components/SeletorIngrediente";
+import TenhoParecido from "@/components/TenhoParecido";
+import { dizerQueResolve, opcoesDeParecido } from "@/lib/conta-como";
 import {
   adicionarIngrediente,
   alternarEtiqueta,
@@ -30,6 +32,27 @@ type Ingrediente = {
   optional: boolean;
   ingredients: { canonical_name: string };
 };
+
+// O par feito daqui muda o que falta em TODA receita que pede aquilo, e aparece em /ajustes para
+// ela desfazer. Mesma frase da outra tela: a relação não pode ser descrita de dois jeitos.
+async function parecido(formData: FormData) {
+  "use server";
+  const id = String(formData.get("recipe_id") ?? "");
+  let mensagem: string;
+  try {
+    mensagem = await dizerQueResolve(
+      String(formData.get("ingredient_id")),
+      String(formData.get("geral") ?? ""),
+    );
+  } catch (e) {
+    mensagem = e instanceof Error ? e.message : String(e);
+  }
+  revalidatePath(`/receita/${id}`);
+  revalidatePath("/");
+  revalidatePath("/comprar");
+  revalidatePath("/ajustes");
+  redirect(`/receita/${id}?aviso=${encodeURIComponent(mensagem)}`);
+}
 
 export default async function Receita(
   { params, searchParams }: {
@@ -67,6 +90,17 @@ export default async function Receita(
   // não de `no_list_hits`: aquela lista inclui o que ela tem, e a linha de `cominho` na despensa
   // diria "você não usa" em vez de "você tem".
   const naNoList = new Set(linha?.nolist_names ?? []);
+  // Só os faltantes ganham o controle: é na linha deles que ela discorda do app. Uma consulta por
+  // faltante, e não por ingrediente da receita.
+  const parecidos = new Map(
+    await Promise.all(
+      [...faltantes].map(async (nome) => {
+        const item = ((itens.data ?? []) as unknown as Ingrediente[])
+          .find((i) => i.ingredients.canonical_name === nome);
+        return [nome, item ? await opcoesDeParecido(item.ingredient_id) : []] as const;
+      }),
+    ),
+  );
   const lista = ((itens.data ?? []) as unknown as Ingrediente[]).sort((a, b) =>
     a.ingredients.canonical_name.localeCompare(b.ingredients.canonical_name, "pt-BR"),
   );
@@ -271,9 +305,18 @@ export default async function Receita(
                     atualização — a mesma razão que fez o aviso do bloco de edição virar `<p>`. */}
                 {linha &&
                   (faltantes.has(nome) ? (
-                    <p className="selo falta">
-                      <Icone nome="falta" /> Falta em casa
-                    </p>
+                    <>
+                      <p className="selo falta">
+                        <Icone nome="falta" /> Falta em casa
+                      </p>
+                      <TenhoParecido
+                        ingredientId={i.ingredient_id}
+                        nome={nome}
+                        opcoes={parecidos.get(nome) ?? []}
+                        acao={parecido}
+                        recipeId={id}
+                      />
+                    </>
                   ) : cobertoPor.has(nome) ? (
                     <p className="selo troca">
                       <Icone nome="troca" /> Você tem {cobertoPor.get(nome)} no lugar

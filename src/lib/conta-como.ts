@@ -194,3 +194,21 @@ export async function opcoesDeParecido(ingredientId: string): Promise<string[]> 
     .filter((n): n is string => n !== undefined)
     .sort((a, b) => a.localeCompare(b, "pt-BR"));
 }
+
+/**
+ * O par feito da LINHA DO FALTANTE — na receita ou na tela de compras. Devolve a frase que a tela
+ * mostra.
+ *
+ * Direção pede → tem: `ingredientId` é o que a receita pede, `geral` é o nome do que ela tem. É o
+ * inverso do formulário de /ajustes, e de propósito: a chave de `conta_como` é o lado esquerdo,
+ * então pôr ali o que ela tem faria o segundo "tenho ovo" substituir o par do primeiro em silêncio.
+ *
+ * Vive aqui, e não na action de uma das duas telas, porque as duas fazem exatamente isto.
+ */
+export async function dizerQueResolve(ingredientId: string, geral: string): Promise<string> {
+  const { data, error } = await getDb()
+    .from("ingredients").select("canonical_name").eq("id", ingredientId).single();
+  if (error) throw new Error(`dizerQueResolve: ${error.message}`);
+  const geralNome = await ligarPar(ingredientId, geral);
+  return mensagemDePar((data as { canonical_name: string }).canonical_name, geralNome);
+}
