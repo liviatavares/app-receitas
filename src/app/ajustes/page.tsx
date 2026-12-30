@@ -132,7 +132,12 @@ async function ligar(formData: FormData) {
 async function desfazerPar(formData: FormData) {
   "use server";
   try {
-    await desligarPar(String(formData.get("ingredient_id")));
+    // Os dois lados, e a ação RECUSA quando falta o geral: desfazer só o que ela apontou. Com
+    // `ovo` resolvendo `clara` e `gema`, apagar por ingrediente levaria o par que ela não tocou.
+    const esquerdo = String(formData.get("ingredient_id") ?? "");
+    const geral = String(formData.get("geral_id") ?? "");
+    if (!esquerdo || !geral) throw new Error("desfazer par: falta um dos dois lados.");
+    await desligarPar(esquerdo, geral);
   } catch (e) {
     redirect(`/ajustes?aviso=${encodeURIComponent((e as Error).message)}`);
   }
@@ -168,7 +173,7 @@ async function ler(tabela: "assumed_basics" | "no_list"): Promise<Item[]> {
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
-type ParSalvo = { id: string; nome: string; geral: string };
+type ParSalvo = { id: string; nome: string; geralId: string; geral: string };
 
 // As duas pontas sao a MESMA tabela, entao cada lado precisa dizer por qual chave estrangeira
 // entrou: sem os nomes das constraints o PostgREST nao sabe qual `ingredients` e qual.
@@ -176,7 +181,8 @@ async function lerPares(): Promise<ParSalvo[]> {
   const { data, error } = await getDb()
     .from("conta_como")
     .select(
-      "ingredient_id, filho:ingredients!conta_como_ingredient_id_fkey(canonical_name), " +
+      "ingredient_id, geral_id, " +
+        "filho:ingredients!conta_como_ingredient_id_fkey(canonical_name), " +
         "geral:ingredients!conta_como_geral_id_fkey(canonical_name)",
     );
   if (error) throw new Error(`conta_como: ${error.message}`);
@@ -184,16 +190,21 @@ async function lerPares(): Promise<ParSalvo[]> {
   // do embed; a forma está logo acima, na própria consulta.
   type Linha = {
     ingredient_id: string;
+    geral_id: string;
     filho: { canonical_name: string };
     geral: { canonical_name: string };
   };
+  // Dois nomes na ordenação porque um ingrediente dela tem vários pares desde a 0023: sem o
+  // segundo critério, `ovo resolve clara` e `ovo resolve gema` trocariam de lugar entre carregadas.
   return ((data ?? []) as unknown as Linha[])
     .map((p) => ({
       id: p.ingredient_id,
       nome: p.filho.canonical_name,
+      geralId: p.geral_id,
       geral: p.geral.canonical_name,
     }))
-    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    .sort((a, b) =>
+      a.nome.localeCompare(b.nome, "pt-BR") || a.geral.localeCompare(b.geral, "pt-BR"));
 }
 
 // `Lista` fica funcao LOCAL deste arquivo: as duas listas daqui sao identicas, e a da despensa nao
@@ -306,7 +317,14 @@ export default async function Ajustes({
         ) : (
           <ul className="itens">
             {pares.map((p) => (
-              <Par key={p.id} id={p.id} nome={p.nome} geral={p.geral} acao={desfazerPar} />
+              <Par
+                key={`${p.id}-${p.geralId}`}
+                id={p.id}
+                nome={p.nome}
+                geralId={p.geralId}
+                geral={p.geral}
+                acao={desfazerPar}
+              />
             ))}
           </ul>
         )}

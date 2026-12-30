@@ -5,9 +5,9 @@
  * ela tem, não um campo de texto: ela está olhando a receita, não lembrando nomes. As opções já
  * vêm filtradas (`opcoesDeParecido`); com nenhuma, não há controle, porque nenhuma escolha passaria.
  *
- * O par vai na direção pede → tem: o lado esquerdo é o que a RECEITA pede. É o inverso do
- * formulário de /ajustes, e é de propósito — a chave de `conta_como` é o lado esquerdo, então pôr
- * ali o que ela tem faria o segundo "tenho ovo" substituir o par do primeiro em silêncio.
+ * O par vai na MESMA direção do formulário de /ajustes: à esquerda o que ela tem. Era o contrário
+ * até a 0023, obrigado pela chave antiga (o segundo "tenho ovo" substituía o par do primeiro); com
+ * a chave sendo o par inteiro, as duas telas gravam a mesma coisa.
  */
 export default function TenhoParecido({
   ingredientId,

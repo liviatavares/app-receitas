@@ -36,15 +36,29 @@ describe("conta_como", () => {
       expect(error?.code).toBe("23514");
     }));
 
-  it("um filho tem um lado geral só: ligar de novo substitui, não duplica", () =>
+  // Até a 0023 esta prova era a oposta: a chave era `ingredient_id` sozinho e o segundo par batia
+  // em unicidade — por isso o segundo par dela sumia. Agora a chave é o par inteiro.
+  it("um ingrediente resolve várias palavras", () =>
     withDb(async (db) => {
       await semear();
-      const filho = await idDe("queijo mussarela");
+      const quem = await idDe("queijo mussarela");
       const { error } = await db.from("conta_como").insert([
-        { ingredient_id: filho, geral_id: await idDe("leite") },
-        { ingredient_id: filho, geral_id: await idDe("tomate") },
+        { ingredient_id: quem, geral_id: await idDe("leite") },
+        { ingredient_id: quem, geral_id: await idDe("tomate") },
       ]);
-      // 23505 = violação de unicidade, aqui a chave primária em `ingredient_id`.
+      expect(error).toBeNull();
+    }));
+
+  it("o mesmo par duas vezes bate na chave", () =>
+    withDb(async (db) => {
+      await semear();
+      const quem = await idDe("queijo mussarela");
+      const geral = await idDe("leite");
+      const { error } = await db.from("conta_como").insert([
+        { ingredient_id: quem, geral_id: geral },
+        { ingredient_id: quem, geral_id: geral },
+      ]);
+      // 23505 = violação de unicidade, agora a chave primária no PAR.
       expect(error?.code).toBe("23505");
     }));
 });

@@ -1,0 +1,22 @@
+-- A chave de `conta_como` passa a ser o PAR inteiro.
+--
+-- Pedido dela em 30/12/2026, com o defeito achado por ela mesma: "eu quero que ovo resolva clara E
+-- gema, mas quando boto um ele substitui pelo outro na tabela do que resolve o que". A causa era a
+-- chave: `ingredient_id` sozinho, o lado de quem TEM, então `ovo` só podia aparecer uma vez e o
+-- segundo par trocava o primeiro em silêncio (`ligarPar` grava com upsert nessa chave).
+--
+-- A relação que o app precisa não é um-para-um: uma coisa na despensa cobre VÁRIAS palavras que as
+-- receitas usam. `nao_conta_como` já é assim desde a 0015 — chave `(ingredient_id, geral_id)` — e é
+-- o molde que esta migração segue, inclusive para a fusão (ver 0024).
+--
+-- NENHUMA linha dela muda de direção: as 16 da base de uso estão todas com o que ela tem à
+-- esquerda (`manteiga → manteiga sem sal`, `ovo → gema`), que é a direção que o formulário de
+-- /ajustes sempre gravou. Conferido no banco dela em 30/12/2026 antes de escrever isto.
+--
+-- O que NÃO muda: as duas FKs (com os nomes que o PostgREST usa para saber qual `ingredients` é
+-- qual), o check `conta_como_nao_e_ele_mesmo`, o índice de `geral_id` (o ramo "TEM" de
+-- `classe_do_ingrediente` filtra por ele a cada ingrediente de cada receita), a RLS e a política
+-- `dona_total`. `classe_do_ingrediente` e `recipe_distances` também ficam: os `exists` delas já
+-- valem para várias linhas — o que muda é quantas encontram.
+alter table conta_como drop constraint conta_como_pkey;
+alter table conta_como add constraint conta_como_pkey primary key (ingredient_id, geral_id);

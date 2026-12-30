@@ -425,9 +425,9 @@ describe("receita: o salvar que não muda nada não carimba", () => {
  * O par feito de dentro da receita: ela vê "Falta em casa" na linha da gema, sabe que tem ovo, e
  * diz isso ali mesmo em vez de ir aos Ajustes.
  *
- * A direção é pede → tem (o lado esquerdo é o que a RECEITA pede), o inverso do formulário de
- * /ajustes. É de propósito: a chave de `conta_como` é o lado esquerdo, então pôr ali o que ela tem
- * faria o segundo "tenho ovo" substituir o par do primeiro em silêncio.
+ * A direção é tem → pede (o lado esquerdo é o que ELA TEM), a mesma do formulário de /ajustes.
+ * Era o inverso até a 0023, obrigado pela chave antiga; com o par inteiro na chave, as duas telas
+ * gravam a mesma coisa e ela não precisa saber por onde entrou.
  */
 describe("dizer da receita que uma coisa resolve a outra", () => {
   it("o par resolve o faltante e fica gravado para desfazer", () =>
@@ -440,9 +440,9 @@ describe("dizer da receita que uma coisa resolve a outra", () => {
       const { data } = await getDb()
         .from("conta_como")
         .select("ingredient_id, geral_id")
-        .eq("ingredient_id", await idDe("gema"));
+        .eq("ingredient_id", await idDe("ovo"));
       expect(data).toHaveLength(1);
-      expect((data as { geral_id: string }[])[0].geral_id).toBe(await idDe("ovo"));
+      expect((data as { geral_id: string }[])[0].geral_id).toBe(await idDe("gema"));
     }));
 
   it("o par recusado não grava nada pela metade", () =>
