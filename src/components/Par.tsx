@@ -1,40 +1,47 @@
+import type { IngredienteComPares } from "@/lib/conta-como";
+
 /**
- * Um par confirmado, lido como frase: `queijo mussarela` **resolve** `queijo`.
+ * Tudo que UM ingrediente dela resolve, lido como frase: `ovo` **resolve** `clara`, `gema`.
  *
- * Componente de SERVIDOR, como `RenomearIngrediente`: é um `<form>` que posta, sem estado de
+ * Agrupado por quem ela tem porque desde a 0023 um ingrediente resolve várias palavras — soltos,
+ * `ovo` apareceria três vezes na lista como se fossem três assuntos diferentes.
+ *
+ * Componente de SERVIDOR, como `RenomearIngrediente`: são `<form>`s que postam, sem estado de
  * cliente que a hidratação possa desfazer.
  *
- * O `aria-label` carrega o PAR inteiro (`Desfazer ovo resolve gema`) porque um ingrediente dela
- * resolve várias palavras desde a 0023: "Desfazer ovo" com dois pares embaixo não diz qual é qual,
- * nem para quem ouve a tela nem para o teste. Mesma razão do rótulo de `RenomearIngrediente`.
- *
- * O formulário manda os DOIS lados: apagar por ingrediente levaria junto o par que ela não apontou.
+ * O `aria-label` carrega o PAR inteiro (`Desfazer ovo resolve gema`): com dois pares embaixo do
+ * mesmo nome, "Desfazer ovo" não diz qual é qual, nem para quem ouve a tela nem para o teste. E o
+ * formulário manda os DOIS lados — apagar por ingrediente levaria junto o par que ela não apontou.
  */
 export default function Par({
-  id,
-  nome,
-  geralId,
-  geral,
+  grupo,
   acao,
 }: {
-  id: string;
-  nome: string;
-  geralId: string;
-  geral: string;
+  grupo: IngredienteComPares;
   acao: (f: FormData) => Promise<void>;
 }) {
   return (
     <li className="item">
       <span className="nome-item">
-        <strong>{nome}</strong> resolve <strong>{geral}</strong>
+        <strong>{grupo.nome}</strong> resolve
       </span>
-      <form action={acao}>
-        <input type="hidden" name="ingredient_id" value={id} />
-        <input type="hidden" name="geral_id" value={geralId} />
-        <button type="submit" aria-label={`Desfazer ${nome} resolve ${geral}`}>
-          Desfazer
-        </button>
-      </form>
+      <ul className="pares-do-item">
+        {grupo.resolve.map((par) => (
+          <li key={par.geralId}>
+            <span>{par.geral}</span>
+            <form action={acao}>
+              <input type="hidden" name="ingredient_id" value={grupo.id} />
+              <input type="hidden" name="geral_id" value={par.geralId} />
+              <button
+                type="submit"
+                aria-label={`Desfazer ${grupo.nome} resolve ${par.geral}`}
+              >
+                Desfazer
+              </button>
+            </form>
+          </li>
+        ))}
+      </ul>
     </li>
   );
 }

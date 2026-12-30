@@ -153,6 +153,56 @@ export async function recusarPar(ingredientId: string, geralId: string): Promise
   if (error) throw new Error(`recusarPar: ${error.message}`);
 }
 
+/** Um par visto do lado de quem ela tem: o que ele resolve, com o id para desfazer. */
+export type ParDoIngrediente = { geralId: string; geral: string };
+/** Tudo que um ingrediente dela resolve, para a tela desenhar um cartão por ingrediente. */
+export type IngredienteComPares = { id: string; nome: string; resolve: ParDoIngrediente[] };
+
+/**
+ * Os pares salvos, agrupados por quem ela TEM — a lista de /ajustes.
+ *
+ * Agrupado, e não uma linha por par solto, porque desde a 0023 um ingrediente resolve várias
+ * palavras: `ovo` apareceria três vezes como se fossem três assuntos. Vive aqui, e não na página,
+ * porque é consulta de par como as outras — e porque daqui dá para prová-la sem renderizar tela.
+ *
+ * As duas pontas são a MESMA tabela, então cada lado precisa dizer por qual chave estrangeira
+ * entrou: sem os nomes das constraints o PostgREST não sabe qual `ingredients` é qual.
+ *
+ * Ordem dos dois níveis por nome, em pt-BR: sem o segundo critério, `ovo resolve clara` e
+ * `ovo resolve gema` trocariam de lugar entre carregadas da página.
+ */
+export async function paresAgrupados(): Promise<IngredienteComPares[]> {
+  const { data, error } = await getDb()
+    .from("conta_como")
+    .select(
+      "ingredient_id, geral_id, " +
+        "filho:ingredients!conta_como_ingredient_id_fkey(canonical_name), " +
+        "geral:ingredients!conta_como_geral_id_fkey(canonical_name)",
+    );
+  if (error) throw new Error(`paresAgrupados: ${error.message}`);
+  // O `select` montado por concatenação não é literal, e sem literal o cliente não deriva o tipo
+  // do embed; a forma está logo acima, na própria consulta.
+  type Linha = {
+    ingredient_id: string;
+    geral_id: string;
+    filho: { canonical_name: string };
+    geral: { canonical_name: string };
+  };
+  const grupos = new Map<string, IngredienteComPares>();
+  for (const p of (data ?? []) as unknown as Linha[]) {
+    const grupo = grupos.get(p.ingredient_id) ?? {
+      id: p.ingredient_id,
+      nome: p.filho.canonical_name,
+      resolve: [],
+    };
+    grupo.resolve.push({ geralId: p.geral_id, geral: p.geral.canonical_name });
+    grupos.set(p.ingredient_id, grupo);
+  }
+  const porNome = (a: string, b: string) => a.localeCompare(b, "pt-BR");
+  for (const grupo of grupos.values()) grupo.resolve.sort((a, b) => porNome(a.geral, b.geral));
+  return [...grupos.values()].sort((a, b) => porNome(a.nome, b.nome));
+}
+
 /** Os palpites, do mais parecido para o menos. Quem decide é ela; ver a migration 0016. */
 export async function candidatosDePar(): Promise<Candidato[]> {
   const { data, error } = await getDb().rpc("candidatos_de_par");

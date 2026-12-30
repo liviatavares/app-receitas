@@ -6,6 +6,7 @@ import RenomearIngrediente from "@/components/RenomearIngrediente";
 import Par from "@/components/Par";
 import {
   candidatosDePar,
+  paresAgrupados,
   desligarPar,
   ligarPar,
   mensagemDePar,
@@ -173,40 +174,6 @@ async function ler(tabela: "assumed_basics" | "no_list"): Promise<Item[]> {
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
-type ParSalvo = { id: string; nome: string; geralId: string; geral: string };
-
-// As duas pontas sao a MESMA tabela, entao cada lado precisa dizer por qual chave estrangeira
-// entrou: sem os nomes das constraints o PostgREST nao sabe qual `ingredients` e qual.
-async function lerPares(): Promise<ParSalvo[]> {
-  const { data, error } = await getDb()
-    .from("conta_como")
-    .select(
-      "ingredient_id, geral_id, " +
-        "filho:ingredients!conta_como_ingredient_id_fkey(canonical_name), " +
-        "geral:ingredients!conta_como_geral_id_fkey(canonical_name)",
-    );
-  if (error) throw new Error(`conta_como: ${error.message}`);
-  // O `select` montado por concatenação não é literal, e sem literal o cliente não deriva o tipo
-  // do embed; a forma está logo acima, na própria consulta.
-  type Linha = {
-    ingredient_id: string;
-    geral_id: string;
-    filho: { canonical_name: string };
-    geral: { canonical_name: string };
-  };
-  // Dois nomes na ordenação porque um ingrediente dela tem vários pares desde a 0023: sem o
-  // segundo critério, `ovo resolve clara` e `ovo resolve gema` trocariam de lugar entre carregadas.
-  return ((data ?? []) as unknown as Linha[])
-    .map((p) => ({
-      id: p.ingredient_id,
-      nome: p.filho.canonical_name,
-      geralId: p.geral_id,
-      geral: p.geral.canonical_name,
-    }))
-    .sort((a, b) =>
-      a.nome.localeCompare(b.nome, "pt-BR") || a.geral.localeCompare(b.geral, "pt-BR"));
-}
-
 // `Lista` fica funcao LOCAL deste arquivo: as duas listas daqui sao identicas, e a da despensa nao
 // e (tem anotacao de quantidade). Extrair um componente de lista compartilhado seria abstrair por
 // cima de duas coisas diferentes — o que de fato se compartilha e o formulario de renomear.
@@ -250,7 +217,7 @@ export default async function Ajustes({
     ler("assumed_basics"),
     ler("no_list"),
     getDb().from("ingredients").select("canonical_name").order("canonical_name"),
-    lerPares(),
+    paresAgrupados(),
     candidatosDePar(),
   ]);
   if (ingredientes.error) throw new Error(`ingredientes: ${ingredientes.error.message}`);
@@ -304,7 +271,10 @@ export default async function Ajustes({
 
       <section className="painel">
         <h2>
-          O que resolve o quê <span className="contagem">{pares.length}</span>
+          O que resolve o quê{" "}
+          <span className="contagem">
+            {pares.reduce((soma, g) => soma + g.resolve.length, 0)}
+          </span>
         </h2>
         <p>
           Pares que valem na <em>sua</em> cozinha: quando você tem um, o app para de dizer que
@@ -316,15 +286,8 @@ export default async function Ajustes({
           <p className="vazio">Nenhum par ainda.</p>
         ) : (
           <ul className="itens">
-            {pares.map((p) => (
-              <Par
-                key={`${p.id}-${p.geralId}`}
-                id={p.id}
-                nome={p.nome}
-                geralId={p.geralId}
-                geral={p.geral}
-                acao={desfazerPar}
-              />
+            {pares.map((grupo) => (
+              <Par key={grupo.id} grupo={grupo} acao={desfazerPar} />
             ))}
           </ul>
         )}

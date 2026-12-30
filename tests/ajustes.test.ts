@@ -3,7 +3,7 @@ import { withDb, seedCenario, seedParaPares, distances, byTitle, idDe } from "./
 import { getDb } from "@/lib/supabase/db";
 import { createIngredient } from "@/lib/ingredients";
 import { avisosDaReceita, avisosDeNomes, trocasDaReceita } from "@/lib/avisos";
-import { ligarPar } from "@/lib/conta-como";
+import { ligarPar, paresAgrupados } from "@/lib/conta-como";
 import {
   adicionarBasico,
   adicionarNoList,
@@ -201,5 +201,36 @@ describe("trocasDaReceita", () => {
       if (error) throw new Error(error.message);
       const r = byTitle(await distances(), "Torta de couve-flor");
       expect(await avisosDaReceita(r.recipe_id)).toEqual(avisosDeNomes(r.no_list_hits));
+    }));
+});
+
+/**
+ * A lista de pares de /ajustes, depois da 0023: um ingrediente dela resolve várias palavras, então
+ * a tela agrupa por quem ela tem e mostra um "Desfazer" por par.
+ */
+describe("pares agrupados", () => {
+  it("agrupa pelo que ela tem, com um par por linha e em ordem", () =>
+    withDb(async () => {
+      await seedCenario();
+      await seedParaPares();
+      await getDb().from("ingredients").insert({ canonical_name: "clara" });
+      const ovo = await idDe("ovo");
+      await ligarPar(ovo, "gema");
+      await ligarPar(ovo, "clara");
+      await ligarPar(await idDe("queijo mussarela"), "leite");
+
+      const grupos = await paresAgrupados();
+
+      expect(grupos.map((g) => g.nome)).toEqual(["ovo", "queijo mussarela"]);
+      expect(grupos[0].resolve.map((p) => p.geral)).toEqual(["clara", "gema"]);
+      expect(grupos[0].resolve.map((p) => p.geralId))
+        .toEqual([await idDe("clara"), await idDe("gema")]);
+      expect(grupos[1].resolve.map((p) => p.geral)).toEqual(["leite"]);
+    }));
+
+  it("sem par nenhum, a lista é vazia", () =>
+    withDb(async () => {
+      await seedCenario();
+      expect(await paresAgrupados()).toEqual([]);
     }));
 });

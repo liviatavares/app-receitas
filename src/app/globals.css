@@ -1076,6 +1076,31 @@ li > form.guardar-em {
   gap: var(--espaco-8);
   min-width: 0;
 }
+/* Os pares de um ingrediente, um por linha dentro do cartão dele: desde a 0023 `ovo` resolve
+   várias palavras, e uma linha por par é o que deixa "Desfazer" apontar para um só. Recuo à
+   esquerda para a lista se ler como continuação da frase do nome ("ovo resolve: ..."). */
+.pares-do-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espaco-4);
+  margin: 0;
+  padding-left: var(--espaco-16);
+  list-style: none;
+}
+.pares-do-item > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espaco-8);
+  min-width: 0;
+}
+.pares-do-item > li > span {
+  font: var(--texto-corpo);
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .nome-item {
   font: var(--texto-corpo);
   font-weight: 600;
