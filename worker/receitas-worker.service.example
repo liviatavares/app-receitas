@@ -31,7 +31,13 @@ Wants=network-online.target
 # falhou e por quê. Precisa de systemd >= 240 (aqui é 255).
 Type=exec
 WorkingDirectory=@REPO@
-ExecStart="@REPO@/worker/.venv/bin/python" -m worker --watch
+# SEM `--watch`, e isso é decidido: uma passada já drena as DUAS filas até esvaziarem
+# (`pipeline.drenar_uma_vez`), e o `--watch` só existia para pegar link novo colado depois. De
+# pé o dia inteiro, o worker segura ~5 GB e os quatro núcleos a cada extração — foi o que
+# travou a máquina dela em 30/12/2026, com 11 links na fila. Agora ele drena o que está
+# pendente e SAI; com `Restart=on-failure`, sair com 0 não religa nada. Link colado depois
+# espera o próximo "Ligar" na tela de importar, que é um clique.
+ExecStart="@REPO@/worker/.venv/bin/python" -m worker
 
 # systemd NAO herda o ambiente do seu shell. Sem esta linha, RECEITAS_MODELO_GGUF chega
 # indefinido e o comando sai com erro em vez de rodar — que e o desenho, nao um defeito:
