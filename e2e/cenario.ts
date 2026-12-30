@@ -74,7 +74,10 @@ const RECEITAS = [
     tags: ["janta", "comfort"],
   },
   {
-    url: "https://vm.tiktok.com/ZMabcdef/", title: "vm.tiktok.com/ZMabcdef/", status: "failed",
+    // Sem nome DE VERDADE: `title` igual ao `source_url`, que é o que o worker grava ao criar a
+    // receita (`gravacao.py:171`). Antes o título vinha sem o `https://`, então `semTitulo` não
+    // reconhecia o estado e a passada nunca exercitava a tela da receita sem nome.
+    url: "https://vm.tiktok.com/ZMabcdef/", title: "https://vm.tiktok.com/ZMabcdef/", status: "failed",
     servings: null, plat: "tiktok", inst: null, ings: [], tags: [],
   },
 ] as const;
@@ -104,6 +107,18 @@ const ETIQUETAS = [
   { name: "saudável", kind: "style" }, { name: "rápida", kind: "style" },
   { name: "comfort", kind: "style" }, { name: "sobremesa", kind: "meal" },
 ];
+
+/**
+ * O id da receita de um endereço. Existe para a passada poder abrir uma receita DIRETO, sem
+ * depender de como a home a chama: o teste da tela da receita sem nome não pode quebrar porque o
+ * cartão da home mudou de texto.
+ */
+export async function idDaReceita(url: string): Promise<string> {
+  const linhas = await rest("GET", `/recipes?source_url=eq.${encodeURIComponent(url)}&select=id`);
+  const id = (linhas as { id: string }[])[0]?.id;
+  if (!id) throw new Error(`idDaReceita: nenhuma receita com source_url ${url}`);
+  return id;
+}
 
 export async function semear() {
   if (!SERVICE) throw new Error("SUPABASE_SERVICE_ROLE_KEY ausente: rode `npm run test:env`.");

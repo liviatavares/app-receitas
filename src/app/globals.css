@@ -1290,3 +1290,34 @@ main.login h1 {
   color: var(--texto-primario);
   box-shadow: inset 0 0 0 1px var(--status-pronta-texto);
 }
+
+/* A receita que ainda não tem nome: o endereço de onde ela veio, como apoio, e o campo de batizar.
+   O endereço é a única coisa que distingue dois cartões "Sem título" um do outro, então ele é texto
+   de apoio e NÃO um segundo link — o cartão tem um link só, o do título. */
+.endereco-receita {
+  margin: var(--espaco-4) 0 0;
+  font: var(--texto-apoio);
+  color: var(--texto-secundario);
+  overflow-wrap: anywhere;
+}
+
+.cartao .batizar {
+  display: flex;
+  gap: var(--espaco-8);
+  margin-top: var(--espaco-8);
+}
+
+.cartao .batizar input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 var(--espaco-8);
+  /* Contorno de CONTROLE, como o resto dos campos do app. */
+  border: 1px solid var(--borda-campo);
+  border-radius: var(--raio-campo);
+  font: inherit;
+}
+
+.cartao .batizar button {
+  min-height: 40px;
+}

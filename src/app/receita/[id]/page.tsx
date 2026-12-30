@@ -22,6 +22,8 @@ import {
   removerIngrediente,
 } from "./actions";
 
+import { semTitulo, tituloParaGravar, type ReceitaComEndereco } from "@/lib/titulo";
+
 export const dynamic = "force-dynamic";
 
 type Ingrediente = {
@@ -69,6 +71,10 @@ export default async function Receita(
     .from("recipes").select("id, title, source_url, instructions, status").eq("id", id).maybeSingle();
   if (error) throw new Error(`receita: ${error.message}`);
   if (!receita) notFound();
+  // O par que decide "esta receita ainda não tem nome", num `const` próprio: dentro das server
+  // actions abaixo o fechamento não carrega a garantia do `notFound()` acima, e `tsc` volta a ver
+  // `receita` como possivelmente nula.
+  const comEndereco: ReceitaComEndereco = { title: receita.title, source_url: receita.source_url };
 
   const [itens, todas, ligadas, ingredientes, avisos, dist] = await Promise.all([
     db.from("recipe_ingredients")
@@ -193,8 +199,13 @@ export default async function Receita(
     try {
       // Sem `servings`: o campo saiu do formulário (30/12/2026) e mandar "" aqui APAGARIA o que o
       // worker extraiu. A chave ausente é o que faz `editarReceita` não tocar na coluna.
+      // `tituloParaGravar` devolve `undefined` quando ela salva uma receita SEM nome deixando o
+      // campo vazio: a chave ausente faz `editarReceita` não tocar na coluna, do mesmo jeito que
+      // `servings` acima. Sem isso, o guarda de título em branco recusaria o formulário inteiro e
+      // o modo de preparo não entraria.
+      const titulo = tituloParaGravar(String(formData.get("title") ?? ""), comEndereco);
       await editarReceita(id, {
-        title: String(formData.get("title") ?? ""),
+        ...(titulo === undefined ? {} : { title: titulo }),
         instructions: String(formData.get("instructions") ?? ""),
       });
     } catch (e) {
@@ -237,7 +248,9 @@ export default async function Receita(
             <Icone nome="voltar" /> Receitas
           </Link>
         </p>
-        <h1>{receita.title}</h1>
+        {/* Sem nome, a faixa diz "Sem título" em vez do endereço: não é link vazando, é título
+            que falta. O endereço fica no cartão da home, que é por onde ela chega aqui. */}
+        <h1>{semTitulo(receita) ? "Sem título" : receita.title}</h1>
         {/* O selo da faixa diz o mesmo que o cartão da home dizia — ela chegou aqui por ele. */}
         {linha &&
           (linha.missing_count === 0 ? (
@@ -442,7 +455,14 @@ export default async function Receita(
               (login, seletor de ingrediente), e o CSS de `label` foi escrito para ele. */}
           <p>
             <label htmlFor="titulo-da-receita">Título</label>
-            <input id="titulo-da-receita" name="title" defaultValue={receita.title} required />
+            {/* Numa receita sem nome o campo nasce VAZIO — nascer com o link dentro obriga ela a
+                apagar antes de escrever — e sem `required`, senão o navegador barra o Salvar e ela
+                não consegue corrigir o modo de preparo antes de batizar. Com nome, `required` fica:
+                apagar um título de verdade tem de ser recusado com a razão. */}
+            <input id="titulo-da-receita" name="title"
+              defaultValue={semTitulo(receita) ? "" : receita.title}
+              placeholder={semTitulo(receita) ? "dar um nome…" : undefined}
+              required={!semTitulo(receita)} />
           </p>
           <p>
             <label htmlFor="modo-de-preparo">Modo de preparo</label>

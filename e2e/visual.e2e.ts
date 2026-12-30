@@ -1,5 +1,18 @@
 import { expect, test } from "@playwright/test";
+import { SERVICE, SUPABASE } from "./cenario";
 import { criarVigia } from "./vigia";
+
+/** Deixa uma receita sem nome por um instante, para a medida alcançar o cartão de batizar. */
+async function porTitulo(url: string, titulo: string) {
+  await fetch(`${SUPABASE}/rest/v1/recipes?source_url=eq.${encodeURIComponent(url)}`, {
+    method: "PATCH",
+    headers: {
+      apikey: SERVICE, Authorization: `Bearer ${SERVICE}`,
+      "Content-Type": "application/json", Prefer: "return=minimal",
+    },
+    body: JSON.stringify({ title: titulo }),
+  });
+}
 
 /**
  * A cara do guia. Num trabalho de visual, o que se prova de verdade é menos do que parece:
@@ -112,12 +125,37 @@ test("o selo de status nunca é só cor: tem ícone e texto", async ({ page }) =
 });
 
 test("a faixa e os cartões não estouram o celular de 320", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 });
-  await page.goto("/");
-  const faixa = (await page.locator(".faixa").boundingBox())!;
-  expect(faixa.x).toBeGreaterThanOrEqual(0);
-  expect(faixa.x + faixa.width).toBeLessThanOrEqual(321);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  // A receita sem nome da semeadura já foi batizada pela passada quando este arquivo roda, e sem um
+  // cartão sem nome o campo de batizar nunca passa pela única rede do projeto contra estouro
+  // horizontal e contra alvo de toque pequeno. Então a medida cria o seu, e devolve.
+  const url = "https://instagram.com/reel/BBB222";
+  await porTitulo(url, url);
+  try {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto("/");
+    const faixa = (await page.locator(".faixa").boundingBox())!;
+    expect(faixa.x).toBeGreaterThanOrEqual(0);
+    expect(faixa.x + faixa.width).toBeLessThanOrEqual(321);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+    // O cartão sem nome: o campo e o OK cabem, e o alvo de toque é de verdade. Esta receita pode cair
+    // num grupo recolhido, e medir uma caixa escondida mede zero — então os grupos abrem antes. Com
+    // um CLIQUE, não mexendo no DOM: pôr `open` na marra antes da hidratação faz o React achar um
+    // atributo que o render dele não produz, e isso aparece como erro de hidratação na passada de
+    // console. O clique espera a página ficar interativa.
+    for (const resumo of await page.locator("details:not([open]) > summary").all()) {
+      await resumo.click();
+    }
+    const campo = page.getByLabel("Dar um nome à receita de instagram.com/reel/BBB222");
+    const caixa = (await campo.boundingBox())!;
+    expect(caixa.x + caixa.width).toBeLessThanOrEqual(321);
+    expect(caixa.height).toBeGreaterThanOrEqual(40);
+    const ok = (await page.getByRole("button", { name: "OK" }).first().boundingBox())!;
+    expect(ok.x + ok.width).toBeLessThanOrEqual(321);
+    expect(ok.height).toBeGreaterThanOrEqual(40);
+  } finally {
+    await porTitulo(url, "Salada de grão-de-bico");
+  }
 });
 
 test("nome comprido na despensa não vaza do cartão nem empurra o lápis para fora", async ({
