@@ -443,6 +443,15 @@ espaço. O roteiro acerta os três; a mão erra.
 Enquanto o serviço não estiver instalado, a tela mostra o comando acima em vez
 de um botão que não funcionaria.
 
+**O serviço drena e sai.** O `ExecStart` roda `python -m worker` SEM `--watch`:
+uma passada já esvazia as duas filas, e sair é o que devolve os ~5 GB e os
+quatro núcleos que cada extração ocupa — de pé o dia inteiro, o worker travou a
+máquina com 11 links na fila (30/12/2026). Com `Restart=on-failure`, sair com 0
+não religa nada; sair com 1 (banco fora, por exemplo) religa em 60 s e a fila
+drena sozinha quando o banco voltar. Link colado depois do fim da passada espera
+o próximo "Ligar" na tela — que é um clique. Quem quiser o comportamento antigo
+põe `--watch` de volta na unidade instalada, sabendo o preço.
+
 **O que isso não resolve:** serviço de **usuário** só roda enquanto você está
 logada. Se a ideia for deixar a fila drenando de madrugada com a sessão
 fechada, falta `loginctl enable-linger $USER` — que não está habilitado por

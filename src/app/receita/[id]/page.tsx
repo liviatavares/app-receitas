@@ -66,7 +66,7 @@ export default async function Receita(
   const db = getDb();
 
   const { data: receita, error } = await db
-    .from("recipes").select("id, title, source_url, instructions, servings, status").eq("id", id).maybeSingle();
+    .from("recipes").select("id, title, source_url, instructions, status").eq("id", id).maybeSingle();
   if (error) throw new Error(`receita: ${error.message}`);
   if (!receita) notFound();
 
@@ -191,10 +191,11 @@ export default async function Receita(
   async function salvarReceita(formData: FormData) {
     "use server";
     try {
+      // Sem `servings`: o campo saiu do formulário (30/12/2026) e mandar "" aqui APAGARIA o que o
+      // worker extraiu. A chave ausente é o que faz `editarReceita` não tocar na coluna.
       await editarReceita(id, {
         title: String(formData.get("title") ?? ""),
         instructions: String(formData.get("instructions") ?? ""),
-        servings: String(formData.get("servings") ?? ""),
       });
     } catch (e) {
       // `redirect` lança, então tem de ficar fora do `try` — e o catch é o fora. É por aqui que
@@ -419,18 +420,25 @@ export default async function Receita(
             espere a extração, ou salve sabendo disso.
           </p>
         )}
+        {/* Rótulo VISÍVEL, não só `aria-label`: eram três caixas sem explicação, e ela perguntou
+            para que servia a de baixo. "Porções" saiu de vez — nenhuma tela mostrava o número
+            depois de preenchido, e nenhuma das 19 receitas dela tinha um. A coluna e o worker
+            ficam: no dia em que o número aparecer em algum lugar, o campo volta com rótulo. */}
         <form action={salvarReceita}>
+          {/* `htmlFor` + `id`, e não o rótulo envolvendo o campo: o conteúdo de um `<textarea>` fica
+              DENTRO dele no HTML, então um rótulo que o envolve passa a ter "Modo de preparo" mais
+              o texto da receita como seu próprio texto — a passada de navegador parou de achar o
+              campo assim que a receita teve preparo salvo. É também o padrão do resto do app
+              (login, seletor de ingrediente), e o CSS de `label` foi escrito para ele. */}
           <p>
-            <input name="title" aria-label="Título" defaultValue={receita.title} required />
+            <label htmlFor="titulo-da-receita">Título</label>
+            <input id="titulo-da-receita" name="title" defaultValue={receita.title} required />
           </p>
           <p>
-            <textarea name="instructions" aria-label="Modo de preparo" rows={8}
+            <label htmlFor="modo-de-preparo">Modo de preparo</label>
+            <textarea id="modo-de-preparo" name="instructions" rows={8}
               defaultValue={receita.instructions ?? ""} />
             <small>Uma linha por passo: é por onde a lista acima é numerada.</small>
-          </p>
-          <p>
-            <input name="servings" aria-label="Porções" inputMode="numeric"
-              defaultValue={receita.servings ?? ""} />
           </p>
           <button type="submit">Salvar a receita</button>
         </form>

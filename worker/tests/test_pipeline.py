@@ -1107,3 +1107,18 @@ def _id_da_fila(cli, url):
 def _com_modelo(cfg, caminho):
     return Config(supabase_url=cfg.supabase_url, service_role_key=cfg.service_role_key,
                   dir_trabalho=cfg.dir_trabalho, caminho_modelo=caminho)
+
+
+def test_a_unidade_do_systemd_drena_e_sai():
+    """O serviço não fica de pé para sempre: uma passada drena as duas filas até esvaziarem, e
+    sair é o que devolve os ~5 GB e os quatro núcleos que a extração ocupa. Com `--watch` na
+    linha de `ExecStart`, o worker segurava a máquina dela o dia inteiro (30/12/2026).
+
+    `Restart=on-failure` é o par disto: sair com 0 não pode religar o serviço.
+    """
+    unidade = (Path(__file__).resolve().parents[1] / "receitas-worker.service.example").read_text()
+    exec_start = [l for l in unidade.splitlines() if l.startswith("ExecStart=")]
+    assert len(exec_start) == 1
+    assert "-m worker" in exec_start[0]
+    assert "--watch" not in exec_start[0]
+    assert "Restart=on-failure" in unidade

@@ -322,6 +322,19 @@ describe("receita: editar o texto da receita", () => {
         .toBe("Curry de grão-de-bico");
     }));
 
+  // O formulário da tela não manda mais "porções" — ela nunca aparecia em lugar nenhum e o campo
+  // ficava ali, sem rótulo, acima do botão de salvar (30/12/2026). A coluna continua, e o worker
+  // continua extraindo: salvar o título não pode zerar o que ele achou.
+  it("salvar sem mandar porções deixa intacto o que o worker extraiu", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const r = await curry();
+      await db.from("recipes").update({ servings: 4 }).eq("id", r);
+      await editarReceita(r, { title: "Curry de grão-de-bico", instructions: "refoga e cozinha" });
+      expect((await getDb().from("recipes").select("servings").eq("id", r).single()).data!.servings)
+        .toBe(4);
+    }));
+
   // Review Focus 5: null, nunca '' — senão a receita nunca mais vira complete.
   it("esvaziar o modo de preparo grava null", () =>
     withDb(async (db) => {

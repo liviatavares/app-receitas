@@ -120,7 +120,9 @@ export default async function Importar({ searchParams }: { searchParams: Promise
 
       <ol className="passos-importar">
         <li>Cole os links, um por linha.</li>
-        <li>Deixe o worker ligado — ele baixa e lê cada vídeo.</li>
+        {/* Ele se desliga sozinho ao fim da fila desde 30/12/2026: de pé o dia inteiro, segura
+            ~5 GB e os quatro núcleos a cada extração, e foi o que travou a máquina dela. */}
+        <li>Ligue o worker — ele baixa, lê cada vídeo e se desliga quando a fila acaba.</li>
         <li>A receita entra no catálogo e no ranking da despensa.</li>
       </ol>
 
