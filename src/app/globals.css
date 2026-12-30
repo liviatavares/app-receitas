@@ -529,6 +529,41 @@ li select {
   min-height: 40px;
 }
 
+/* O botão que apaga. A ÚNICA cor da linha: três botões iguais lado a lado faziam ela ler os três
+   para achar qual era qual, e pintar todos devolveria o mesmo problema em cores. O tom vem dos
+   status de falta, que o guia já provou contra o fundo de superfície nos dois temas. */
+button.destrutivo,
+li button.destrutivo {
+  /* `li button.destrutivo` junto: dentro de uma lista, `li button[type="submit"]` tem a mesma
+     especificidade e poria a tinta de volta em --texto-principal. */
+  color: var(--status-falta2-texto);
+  border-color: var(--status-falta2-texto);
+}
+
+button.destrutivo:hover:not(:disabled),
+li button.destrutivo:hover:not(:disabled) {
+  color: var(--status-falta2-texto);
+  background: var(--status-falta2-fundo);
+  border-color: var(--status-falta2-texto);
+}
+
+/* Ícone dentro de botão: alinhado ao rótulo, com um respiro. O `gap` não serve porque nem todo
+   botão é flex — aqui o ícone é só um irmão em linha. */
+button > svg {
+  vertical-align: -0.2em;
+  margin-right: var(--espaco-8);
+}
+
+/* Criar receita do zero, em Importar: rótulo em cima do campo, como no par feito à mão. `label` é
+ * `inline-block` por padrão, então sem isto ele encolheria para o texto e levaria junto o campo,
+ * que é `width: 100%` — do rótulo, não do painel. */
+.criar-receita label {
+  display: grid;
+  gap: var(--espaco-8);
+  font: var(--texto-rotulo);
+  color: var(--texto-secundario);
+}
+
 /* Etiqueta ligada na tela de receita. */
 button[aria-pressed="true"] {
   background: var(--acao-sutil);

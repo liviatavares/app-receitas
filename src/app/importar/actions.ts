@@ -76,3 +76,26 @@ export async function retentarTodas(): Promise<number> {
   if (error) throw new Error(`Não consegui retentar as falhadas: ${error.message}`);
   return (data ?? []).length;
 }
+
+/**
+ * Tira o link da fila de vez, e devolve a url que saiu — a tela precisa dela para dizer qual foi.
+ *
+ * `processing` fica de fora: o worker está com aquela linha na mão e escreveria status numa linha
+ * que já não existe. `pending`, `failed` e `done` saem.
+ *
+ * Tirar da fila LIBERA o link: `enfileirar` descarta link que já tem linha aqui, então sem a
+ * remoção o único jeito de voltar atrás era SQL no Studio.
+ */
+export async function tirarDaFila(id: string): Promise<string> {
+  const db = getDb();
+  const { data: linha, error: erroLeitura } = await db
+    .from("import_queue").select("url, status").eq("id", id).maybeSingle();
+  if (erroLeitura) throw new Error(`Não consegui ler a fila: ${erroLeitura.message}`);
+  if (!linha) throw new Error("Esse link não está mais na fila.");
+  if (linha.status === "processing") {
+    throw new Error("Esse link está sendo processado agora. Espere a passada terminar.");
+  }
+  const { error } = await db.from("import_queue").delete().eq("id", id).neq("status", "processing");
+  if (error) throw new Error(`Não consegui tirar da fila: ${error.message}`);
+  return linha.url as string;
+}

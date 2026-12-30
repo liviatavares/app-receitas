@@ -56,9 +56,10 @@ async function batizar(formData: FormData) {
  * são indistinguíveis.
  */
 function TituloDoCartao({ recipeId, title, sourceUrl, volta }: {
-  recipeId: string; title: string; sourceUrl: string | undefined; volta: string;
+  recipeId: string; title: string; sourceUrl: string | null | undefined; volta: string;
 }) {
-  const sem = sourceUrl !== undefined && semTitulo({ title, source_url: sourceUrl });
+  // `null` é receita criada à mão, que nunca é "sem título"; `undefined` é endereço não lido ainda.
+  const sem = !!sourceUrl && semTitulo({ title, source_url: sourceUrl });
   const endereco = sem ? enderecoCurto(sourceUrl!) : "";
   return (
     <>
@@ -118,7 +119,7 @@ function Selo({ linha }: { linha: Linha }) {
 }
 
 function Cartao({ linha, endereco, volta }: {
-  linha: Linha; endereco: string | undefined; volta: string;
+  linha: Linha; endereco: string | null | undefined; volta: string;
 }) {
   const avisos = avisosDeNomes(linha.no_list_hits);
   return (
@@ -145,7 +146,7 @@ function Cartao({ linha, endereco, volta }: {
 }
 
 function Grupo({ nome, linhas, enderecos, volta, recolhivel = false }: {
-  nome: string; linhas: Linha[]; enderecos: Map<string, string>; volta: string; recolhivel?: boolean;
+  nome: string; linhas: Linha[]; enderecos: Map<string, string | null>; volta: string; recolhivel?: boolean;
 }) {
   const miolo =
     linhas.length === 0

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { withDb } from "./helpers/db";
 import { getDb } from "@/lib/supabase/db";
 import { extrairLinks, separarLinhas } from "@/lib/links";
-import { enfileirar, retentar, retentarTodas } from "@/app/importar/actions";
+import { enfileirar, retentar, retentarTodas, tirarDaFila } from "@/app/importar/actions";
 
 const TT = "https://tiktok.com/@a/video/123";
 
@@ -260,5 +260,46 @@ describe("retentarTodas", () => {
       expect(await retentarTodas()).toBe(88);
       const { data } = await db.from("import_queue").select("id").eq("status", "pending").is("error", null);
       expect(data).toHaveLength(88);
+    }));
+});
+
+describe("tirarDaFila", () => {
+  it("tira o link da fila e devolve a url, para a tela dizer qual saiu", () =>
+    withDb(async () => {
+      const db = getDb();
+      const { data } = await db.from("import_queue").insert([
+        { url: "https://tiktok.com/@a/video/1", status: "failed", error: "yt-dlp: 403" },
+        { url: "https://tiktok.com/@a/video/2", status: "pending" },
+      ]).select("id, url");
+      const falhou = data!.find((r) => r.url.endsWith("/1"))!;
+      expect(await tirarDaFila(falhou.id)).toBe("https://tiktok.com/@a/video/1");
+      const { data: depois } = await db.from("import_queue").select("url").order("url");
+      expect(depois).toEqual([{ url: "https://tiktok.com/@a/video/2" }]);
+    }));
+
+  it("não tira o que o worker está processando agora: o processo escreveria numa linha morta", () =>
+    withDb(async () => {
+      const db = getDb();
+      const { data } = await db.from("import_queue")
+        .insert({ url: "https://tiktok.com/@a/video/3", status: "processing" }).select("id");
+      await expect(tirarDaFila(data![0].id)).rejects.toThrow(/sendo processado/i);
+      const { count } = await db.from("import_queue").select("*", { count: "exact", head: true });
+      expect(count).toBe(1);
+    }));
+
+  it("linha que não existe mais não vira erro de tela: diz que já não está lá", () =>
+    withDb(async () => {
+      await expect(tirarDaFila("00000000-0000-0000-0000-000000000000"))
+        .rejects.toThrow(/não está mais na fila/i);
+    }));
+
+  it("tirar da fila LIBERA o link: ela pode colar de novo", () =>
+    withDb(async () => {
+      const db = getDb();
+      const { data } = await db.from("import_queue")
+        .insert({ url: "https://tiktok.com/@a/video/9", status: "failed", error: "sem áudio" })
+        .select("id");
+      await tirarDaFila(data![0].id);
+      expect((await enfileirar("https://tiktok.com/@a/video/9")).enfileirados).toBe(1);
     }));
 });

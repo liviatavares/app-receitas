@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { FALHADA_NA_FILA, idDaReceita, JA_RECEITA, NA_FILA, SERVICE, SUPABASE } from "./cenario";
+import { FALHADA_NA_FILA, idDaReceita, JA_RECEITA, NA_FILA, porFila, SERVICE, SUPABASE } from "./cenario";
 import { criarVigia } from "./vigia";
 
 /**
@@ -735,4 +735,57 @@ test("nav liga as cinco telas", async ({ page }) => {
 
 test("nenhum erro de console ou de hidratação na passada inteira", async () => {
   expect(problemas).toEqual([]);
+});
+
+test("importar: ela tira um link da fila, e o link volta a poder ser colado", async ({ page }) => {
+  vigiar(page);
+  // Sem isto, o único caminho de volta para um link que ela não quer mais era SQL no Studio:
+  // `enfileirar` descarta link que já tem linha na fila, então o link ficava preso para sempre.
+  const url = "https://tiktok.com/@c/video/para-tirar";
+  await porFila(url, "failed", "yt-dlp: vídeo removido");
+  await page.goto("/importar");
+
+  const linha = page.locator("li").filter({ hasText: url });
+  await expect(linha).toBeVisible();
+  await linha.getByRole("button", { name: `Tirar da fila ${url}` }).click();
+
+  await expect(page.locator("main").getByRole("status")).toContainText("saiu da fila");
+  await expect(page.locator("li").filter({ hasText: url })).toHaveCount(0);
+
+  // E o link volta: colá-lo de novo enfileira em vez de ser descartado como repetido.
+  await page.getByRole("textbox", { name: /Cole aqui os links/ }).fill(url);
+  await page.getByRole("button", { name: "Enfileirar" }).click();
+  await expect(page.locator("li").filter({ hasText: url })).toBeVisible();
+});
+
+test("receita do zero: ela cria sem vídeo nenhum, edita e depois remove", async ({ page }) => {
+  vigiar(page);
+  // O caso dela: a receita veio de uma FOTO (print, página de livro), e não há mídia para o worker
+  // baixar. Antes disto, toda receita precisava de um link e de uma passada do worker.
+  await page.goto("/importar");
+  await page.getByRole("textbox", { name: /Título da receita/ }).fill("Torta da foto do livro");
+  await page.getByRole("button", { name: "Criar receita" }).click();
+
+  // Cai direto na tela da receita, que é onde ela continua: título, preparo, ingredientes, etiquetas.
+  await expect(page.getByRole("heading", { level: 1, name: "Torta da foto do livro" })).toBeVisible();
+  // Sem link não há o que ver: o "Ver vídeo original" sairia apontando para lugar nenhum.
+  await expect(page.getByRole("link", { name: "Ver vídeo original" })).toHaveCount(0);
+
+  const preparo = page.getByRole("textbox", { name: "Modo de preparo" });
+  await preparo.fill("Bate tudo. Assa por 40 minutos.");
+  await page.getByRole("button", { name: "Salvar a receita" }).click();
+  // No parágrafo do preparo, não no textarea: os dois mostram o mesmo texto, e é o parágrafo que
+  // prova que a receita foi gravada e redesenhada. (Parágrafo e não `<li>`: um período por linha é
+  // regra do worker; o que ela digita de uma vez continua sendo um parágrafo só.)
+  await expect(page.getByRole("paragraph")
+    .filter({ hasText: /^Bate tudo\. Assa por 40 minutos\.$/ })).toBeVisible();
+
+  // E ela some de vez, com uma confirmação no meio: remover apaga ingredientes e etiquetas junto.
+  await page.getByRole("button", { name: "Remover receita" }).click();
+  await expect(page.getByText(/não dá para desfazer/i)).toBeVisible();
+  await page.getByRole("button", { name: "Sim, remover" }).click();
+
+  await expect(page).toHaveURL(/\/$|\/\?/);
+  await expect(page.getByRole("status")).toContainText("Torta da foto do livro");
+  await expect(page.getByRole("link", { name: /Torta da foto do livro/ })).toHaveCount(0);
 });

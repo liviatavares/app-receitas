@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/lib/supabase/db";
 import SeletorIngrediente, { type AcoesSeletor } from "@/components/SeletorIngrediente";
 import RenomearIngrediente from "@/components/RenomearIngrediente";
+import Icone from "@/components/Icone";
 import { mensagemDeRenomear, renomearIngrediente } from "@/lib/renomear";
 import SelecionarSecao from "@/components/SelecionarSecao";
 import { agruparPorSecao, definirSecao, listarSecoes } from "@/lib/secoes";
@@ -176,7 +177,7 @@ export default async function Despensa({
                         placeholder="quanto tem"
                         aria-label={`Quantidade de ${i.nome}`}
                       />
-                      <button type="submit">Salvar</button>
+                      <button type="submit"><Icone nome="salvar" />Salvar</button>
                     </form>
                     <SelecionarSecao
                       ingredientId={i.id}
@@ -188,8 +189,10 @@ export default async function Despensa({
                     <RenomearIngrediente id={i.id} nome={i.nome} acao={renomear} />
                     <form action={remover}>
                       <input type="hidden" name="ingredient_id" value={i.id} />
-                      <button type="submit" aria-label={`Remover ${i.nome}`}>
-                        Remover
+                      {/* `destrutivo`: a ÚNICA cor da linha. Guardá-la só para o que não dá
+                          para desfazer é o que a faz querer dizer algo. */}
+                      <button type="submit" className="destrutivo" aria-label={`Remover ${i.nome}`}>
+                        <Icone nome="remover" />Remover
                       </button>
                     </form>
                   </li>

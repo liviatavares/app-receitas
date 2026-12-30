@@ -4,6 +4,7 @@
 // Toda escrita humana grava source='manual' na linha que toca, para que uma
 // re-extração do worker nunca sobrescreva correção feita à mão (spec 7.8).
 import { getDb } from "@/lib/supabase/db";
+import { extrairLinks } from "@/lib/links";
 import {
   adicionarPorNome,
   confirmarComApelido,
@@ -228,4 +229,90 @@ export async function colarTranscricao(recipeId: string, texto: string): Promise
   const { error } = await getDb()
     .from("recipes").update({ raw_transcript: t, status: "pending", transcript_pasted_at: new Date().toISOString() }).eq("id", recipeId);
   if (error) throw new Error(`Não consegui salvar a transcrição: ${error.message}`);
+}
+
+export type ReceitaNova = { titulo: string; link?: string | null };
+
+/**
+ * Receita que nasce à mão, sem passar pelo worker: a fonte é uma FOTO (print, página de livro,
+ * papel da avó), e não há mídia para baixar nem transcrição para extrair.
+ *
+ * Nasce `incomplete` de propósito. `pending` faria o worker enxergá-la quando ela colasse uma
+ * transcrição, e — mais importante — `recalcular_status` não mexe em linha `pending`
+ * (migração 0012), então o selo ficaria travado para sempre no dia em que ela terminasse de
+ * preencher. `incomplete` é verdade no nascimento e vira `complete` sozinho no primeiro "Salvar"
+ * com preparo e ingrediente.
+ *
+ * Não carimba `manual_edit_at`: a receita inteira é manual, e carimbar aqui fecharia
+ * `pode_inserir` antes de ela ter qualquer linha — se amanhã ela colar a transcrição do vídeo
+ * desta mesma receita, o worker precisa poder inserir ingrediente.
+ */
+export async function criarReceita(campos: ReceitaNova): Promise<string> {
+  const title = campos.titulo.trim();
+  if (!title) {
+    throw new Error("O título não pode ficar em branco: é ele que aparece na lista de receitas.");
+  }
+
+  // O link é opcional, mas quando vem precisa ser endereço de verdade: `semTitulo` compara título
+  // com endereço, e a fila casa por url — texto solto em `source_url` quebraria as duas coisas.
+  const bruto = (campos.link ?? "").trim();
+  let source_url: string | null = null;
+  if (bruto) {
+    // TikTok e Instagram passam por `extrairLinks` para sair na MESMA forma que o worker grava;
+    // é essa igualdade exata que faz a fila e a deduplicação casarem. Qualquer outro endereço
+    // http(s) entra como ela digitou: a foto pode ter vindo de um blog ou de um livro digital, e
+    // recusar por host transformaria "crie do zero" em "crie do zero, mas só de vídeo".
+    const [doWorker] = extrairLinks(bruto);
+    if (doWorker) source_url = doWorker;
+    else {
+      let u: URL;
+      try {
+        u = new URL(bruto);
+      } catch {
+        throw new Error(`"${bruto}" não é um endereço de página. Deixe em branco se a receita veio de uma foto.`);
+      }
+      if (u.protocol !== "https:" && u.protocol !== "http:") {
+        throw new Error(`"${bruto}" não é um endereço de página. Deixe em branco se a receita veio de uma foto.`);
+      }
+      source_url = u.href.replace(/\/$/, "");
+    }
+
+    const { data: jaTem, error: eLeitura } = await getDb()
+      .from("recipes").select("title").eq("source_url", source_url).maybeSingle();
+    if (eLeitura) throw new Error(`Não consegui conferir o endereço: ${eLeitura.message}`);
+    if (jaTem) throw new Error(`Esse endereço já é da receita "${jaTem.title}".`);
+  }
+
+  const { data, error } = await getDb()
+    .from("recipes")
+    .insert({ title, source_url, status: "incomplete" })
+    .select("id")
+    .single();
+  if (error) throw new Error(`Não consegui criar a receita: ${error.message}`);
+  return data!.id as string;
+}
+
+/**
+ * Apaga a receita de vez, e devolve o título — a tela precisa dele para dizer qual saiu.
+ *
+ * `recipe_ingredients` e `recipe_tags` caem por cascade (migração 0001). A linha de
+ * `import_queue` do mesmo endereço sai junto, de propósito e por escolha dela (30/12/2026):
+ * remover a receita LIBERA o link. Sem isso, recolar o endereço não faria nada — `enfileirar`
+ * descarta link que já tem linha na fila — e o caminho de volta seria SQL no Studio.
+ */
+export async function removerReceita(recipeId: string): Promise<string> {
+  const db = getDb();
+  const { data: receita, error: eLeitura } = await db
+    .from("recipes").select("title, source_url").eq("id", recipeId).maybeSingle();
+  if (eLeitura) throw new Error(`Não consegui ler a receita: ${eLeitura.message}`);
+  if (!receita) throw new Error("Essa receita não existe mais.");
+
+  const { error } = await db.from("recipes").delete().eq("id", recipeId);
+  if (error) throw new Error(`Não consegui remover a receita: ${error.message}`);
+
+  if (receita.source_url) {
+    const { error: eFila } = await db.from("import_queue").delete().eq("url", receita.source_url);
+    if (eFila) throw new Error(`Receita removida, mas o link continua na fila: ${eFila.message}`);
+  }
+  return receita.title as string;
 }

@@ -444,3 +444,44 @@ test("sob o mouse, o texto do botão de linha não some no próprio hover", asyn
     ).toBeGreaterThanOrEqual(4.5);
   }
 });
+
+test("na linha da despensa, os três botões se distinguem antes de ler", async ({ page }) => {
+  // Eram três retângulos idênticos lado a lado (Salvar, Renomear, Remover) e ela tinha de ler
+  // cada um para saber qual era qual. Cada um ganhou ícone, e só o Remover muda de cor: cor é
+  // para o que não dá para desfazer, e guardá-la só para isso é o que a faz querer dizer algo.
+  await page.goto("/despensa");
+  const linha = page.locator("li.item").first();
+
+  for (const nome of [/^Salvar/, /^Renomear/, /^Remover/]) {
+    const botao = linha.getByRole("button", { name: nome }).first();
+    await expect(botao.locator("svg")).toHaveCount(1);
+  }
+
+  const salvar = linha.getByRole("button", { name: /^Salvar/ }).first();
+  const remover = linha.getByRole("button", { name: /^Remover/ }).first();
+  const cores = async (l: typeof salvar) =>
+    l.evaluate((e) => ({ tinta: getComputedStyle(e).color, borda: getComputedStyle(e).borderTopColor }));
+  const a = await cores(salvar);
+  const b = await cores(remover);
+  expect(b.tinta, "o Remover não veste a mesma tinta do Salvar").not.toBe(a.tinta);
+  expect(b.borda, "nem a mesma borda").not.toBe(a.borda);
+  // E a tinta do Remover continua legível sobre o fundo dele.
+  const fundo = await remover.evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(contrasteRgb(b.tinta, fundo), `${b.tinta} sobre ${fundo}`).toBeGreaterThanOrEqual(4.5);
+});
+
+test("o formulário de criar receita não encolhe o campo para o tamanho do rótulo", async ({
+  page,
+}) => {
+  // `label` nasce `inline-block`: sem o grid, o rótulo encolhe para o texto e o campo —
+  // `width: 100%` DO RÓTULO — encolhe junto, virando uma caixinha de "Link (opcional)".
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto("/importar");
+  const form = page.locator("form.criar-receita");
+  const painel = page.locator("section.painel").filter({ hasText: "Ou crie uma receita do zero" });
+  const largura = (await painel.boundingBox())!.width;
+  for (const nome of [/Título da receita/, /Link \(opcional\)/]) {
+    const campo = (await form.getByRole("textbox", { name: nome }).boundingBox())!;
+    expect(campo.width).toBeGreaterThan(largura * 0.8);
+  }
+});
