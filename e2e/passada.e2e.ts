@@ -228,7 +228,7 @@ test("ajustes: básicos presumidos e no-list", async ({ page }) => {
   await expect(cartao).toContainText("na sua cozinha, uma resolve a outra?");
   await cartao.getByRole("button", { name: /^Resolve:/ }).click();
   await expect(page.locator("main").getByRole("status")).toContainText("queijo mussarela");
-  const desfazer = secao.getByRole("button", { name: "Desfazer queijo mussarela" });
+  const desfazer = secao.getByRole("button", { name: /^Desfazer queijo mussarela resolve/ });
   await expect(desfazer).toBeVisible();
   await desfazer.click();
   await expect(desfazer).toHaveCount(0);
@@ -237,11 +237,13 @@ test("ajustes: básicos presumidos e no-list", async ({ page }) => {
   await secao.getByLabel("Resolve quando a receita pede", { exact: true }).fill("queijo");
   await secao.getByRole("button", { name: "Ligar" }).click();
   await expect(page.locator("main").getByRole("status")).toContainText("queijo");
-  await expect(secao.getByRole("button", { name: "Desfazer queijo mussarela" })).toBeVisible();
+  await expect(secao.getByRole("button", { name: "Desfazer queijo mussarela resolve queijo" }))
+    .toBeVisible();
 
   // E desfazer volta ao estado anterior, para a passada rodar de novo.
-  await secao.getByRole("button", { name: "Desfazer queijo mussarela" }).click();
-  await expect(secao.getByRole("button", { name: "Desfazer queijo mussarela" })).toHaveCount(0);
+  await secao.getByRole("button", { name: "Desfazer queijo mussarela resolve queijo" }).click();
+  await expect(secao.getByRole("button", { name: "Desfazer queijo mussarela resolve queijo" }))
+    .toHaveCount(0);
 });
 
 test("receita: etiqueta, correção manual e transcrição colada", async ({ page }) => {
@@ -576,17 +578,39 @@ test("receita: a linha do faltante aceita 'tenho parecido', e a da no-list se ex
 
   // `p[role="status"]`, e não o papel solto: em desenvolvimento o indicador "Rendering..." do
   // próprio Next também é um `status`, e o seletor do app é o que o resto desta passada usa.
+  // A frase diz o par na direção de /ajustes: à esquerda o que ela tem.
   await expect(page.locator('p[role="status"]'))
-    .toContainText('Agora "grão-de-bico" resolve "arroz"');
+    .toContainText('Agora "arroz" resolve "grão-de-bico"');
+  // "Você tem arroz", e não "no lugar": com o par confirmado por ela, ela TEM — "no lugar" é a
+  // frase do terceiro estado, para quando ela tem outro tipo da mesma coisa.
   await expect(page.locator("li.ingrediente")
     .filter({ has: page.getByLabel("Texto de grão-de-bico") }))
-    .toContainText("Você tem arroz no lugar");
+    .toContainText("Você tem arroz");
 
-  // O par aparece em Ajustes para ela desfazer — é lá que os pares moram.
+  // O defeito que ela relatou em 30/12/2026 — "manteiga com sal não aparece manteiga": o que já
+  // tem par sumia de TODAS as listas de "tenho parecido", justo o que ela mais usa. `arroz` acabou
+  // de ganhar um par e tem de continuar sendo oferecido na linha seguinte.
+  const cenoura = page.locator("li.ingrediente")
+    .filter({ has: page.getByLabel("Texto de cenoura") });
+  await expect(cenoura).toContainText("Falta em casa");
+  await page.getByLabel("O que resolve cenoura").selectOption("arroz");
+  await cenoura.getByRole("button", { name: "Tenho parecido" }).click();
+  await expect(page.locator("li.ingrediente")
+    .filter({ has: page.getByLabel("Texto de cenoura") }))
+    .toContainText("Você tem arroz");
+
+  // Os dois pares aparecem em Ajustes, no cartão do que ELA TEM, e desfazer um deixa o outro de pé.
   await page.goto("/ajustes");
-  await expect(page.getByRole("button", { name: /Desfazer grão-de-bico/ })).toBeVisible();
-  await page.getByRole("button", { name: /Desfazer grão-de-bico/ }).click();
-  await expect(page.getByRole("button", { name: /Desfazer grão-de-bico/ })).toHaveCount(0);
+  const cartaoDoArroz = page.locator("li.item").filter({ hasText: "arroz resolve" });
+  await expect(cartaoDoArroz).toContainText("cenoura");
+  await expect(cartaoDoArroz).toContainText("grão-de-bico");
+  await page.getByRole("button", { name: "Desfazer arroz resolve cenoura" }).click();
+  await expect(page.getByRole("button", { name: "Desfazer arroz resolve cenoura" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Desfazer arroz resolve grão-de-bico" }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Desfazer arroz resolve grão-de-bico" }).click();
+  await expect(page.getByRole("button", { name: "Desfazer arroz resolve grão-de-bico" }))
+    .toHaveCount(0);
 
   // A no-list: `bacon` está nela e ela não tem. Não conta como faltante, e a linha diz por quê —
   // sem o selo, um ingrediente sem marca nenhuma pareceria esquecido pelo app.

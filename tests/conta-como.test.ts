@@ -4,6 +4,7 @@ import { idDe, seedCenario, seedParaPares, withDb } from "./helpers/db";
 import {
   candidatosDePar,
   desligarPar,
+  dizerQueResolve,
   ligarPar,
   mensagemDePar,
   opcoesDeParecido,
@@ -22,6 +23,18 @@ import {
 const semear = async () => {
   await seedCenario();
   await seedParaPares();
+};
+
+/** Os lados gerais de um ingrediente, por nome e em ordem: desde a 0023 são vários. */
+const geraisDe = async (ingredientId: string): Promise<string[]> => {
+  const { data, error } = await getDb()
+    .from("conta_como")
+    .select("geral:ingredients!conta_como_geral_id_fkey(canonical_name)")
+    .eq("ingredient_id", ingredientId);
+  if (error) throw new Error(`geraisDe: ${error.message}`);
+  return ((data ?? []) as unknown as { geral: { canonical_name: string } }[])
+    .map((p) => p.geral.canonical_name)
+    .sort((a, b) => a.localeCompare(b, "pt-BR"));
 };
 
 /** Põe o ingrediente na despensa: é de lá que sai o lado que ELA tem. */
@@ -72,12 +85,27 @@ describe("ligar par", () => {
       expect((erro as Error).message).toContain("leite");
     }));
 
-  it("ligar de novo troca o lado geral, em vez de dar erro", () =>
+  // O pedido dela de 30/12/2026, que é o motivo da 0023: "eu quero que ovo resolva clara E gema,
+  // mas quando boto um ele substitui pelo outro". Era o `upsert` por `ingredient_id`.
+  it("ligar um segundo par não apaga o primeiro", () =>
+    withDb(async (db) => {
+      await semear();
+      const ovo = await idDe("ovo");
+      expect((await db.from("ingredients").insert({ canonical_name: "clara" })).error).toBeNull();
+
+      await ligarPar(ovo, "gema");
+      await ligarPar(ovo, "clara");
+
+      expect(await geraisDe(ovo)).toEqual(["clara", "gema"]);
+    }));
+
+  it("ligar o mesmo par duas vezes é a mesma linha", () =>
     withDb(async () => {
       await semear();
-      const filho = await idDe("queijo mussarela");
-      await ligarPar(filho, "leite");
-      expect(await ligarPar(filho, "tomate")).toBe("tomate");
+      const ovo = await idDe("ovo");
+      await ligarPar(ovo, "gema");
+      await ligarPar(ovo, "gema");
+      expect(await geraisDe(ovo)).toEqual(["gema"]);
     }));
 
   // I5 da revisão: a regra do desenho é "nenhum lado geral pode ser filho de alguém" — o guarda
@@ -128,14 +156,26 @@ describe("ligar par", () => {
     }));
 
   it("desligar apaga o par", () =>
-    withDb(async (db) => {
+    withDb(async () => {
       await semear();
       const filho = await idDe("queijo mussarela");
       await ligarPar(filho, "leite");
-      await desligarPar(filho);
-      const { count } = await db.from("conta_como")
-        .select("*", { count: "exact", head: true }).eq("ingredient_id", filho);
-      expect(count).toBe(0);
+      await desligarPar(filho, await idDe("leite"));
+      expect(await geraisDe(filho)).toEqual([]);
+    }));
+
+  // O anti-objetivo da spec: "Desfazer" não pode levar junto o que ela não apontou.
+  it("desligar um par deixa o outro de pé", () =>
+    withDb(async (db) => {
+      await semear();
+      const ovo = await idDe("ovo");
+      expect((await db.from("ingredients").insert({ canonical_name: "clara" })).error).toBeNull();
+      await ligarPar(ovo, "gema");
+      await ligarPar(ovo, "clara");
+
+      await desligarPar(ovo, await idDe("gema"));
+
+      expect(await geraisDe(ovo)).toEqual(["clara"]);
     }));
 });
 
@@ -163,7 +203,70 @@ describe("propor candidatos", () => {
       await semear();
       await naDespensa("batata inglesa");
       await ligarPar(await idDe("batata inglesa"), "batata");
-      expect((await candidatosDePar()).some((x) => x.nome === "batata inglesa")).toBe(false);
+      expect((await candidatosDePar()).map((c) => `${c.nome}->${c.geral}`))
+        .not.toContain("batata inglesa->batata");
+    }));
+
+  /**
+   * Desde a 0023 um ingrediente dela resolve várias palavras, então ter par não pode mais tirar
+   * ninguém da lista inteira — senão `ovo`, emparelhado com `gema`, nunca mais seria proposto para
+   * `clara`: a queixa dela de 30/12/2026, só que do lado das sugestões.
+   */
+  const tambemPedido = async (nome: string, receita: string) => {
+    const db = getDb();
+    const { data } = await db.from("recipes").select("id").eq("title", receita);
+    const { error } = await db.from("recipe_ingredients").insert({
+      recipe_id: (data as { id: string }[])[0].id,
+      ingredient_id: await idDe(nome),
+      raw_text: nome,
+    });
+    if (error) throw new Error(`tambemPedido: ${error.message}`);
+  };
+
+  it("quem já tem um par continua sendo proposto para outra palavra", () =>
+    withDb(async () => {
+      await semear();
+      await naDespensa("queijo mussarela");
+      await tambemPedido("queijo ralado", "Esfirra caseira");
+      await ligarPar(await idDe("queijo mussarela"), "queijo parmesão");
+
+      expect((await candidatosDePar()).map((c) => `${c.nome}->${c.geral}`))
+        .toContain("queijo mussarela->queijo ralado");
+    }));
+
+  it("quem já é lado geral de alguém não é proposto como filho", () =>
+    withDb(async () => {
+      await semear();
+      await naDespensa("queijo mussarela");
+      // `queijo ralado` resolve `queijo mussarela`: propor "mussarela resolve X" faria corrente.
+      await ligarPar(await idDe("queijo ralado"), "queijo mussarela");
+
+      expect((await candidatosDePar()).some((c) => c.nome === "queijo mussarela")).toBe(false);
+    }));
+
+  // O espelho do anterior, do outro lado da chave: a palavra PEDIDA já resolver outra coisa também
+  // faz `ligarPar` recusar ("já conta como…"), então propor o par é uma pergunta já respondida.
+  // O seletor da receita espelha os DOIS guardas; esta consulta espelhava um só.
+  it("a palavra pedida que já resolve outra coisa não é proposta", () =>
+    withDb(async () => {
+      await semear();
+      await naDespensa("queijo mussarela");
+      await tambemPedido("queijo ralado", "Esfirra caseira");
+      await ligarPar(await idDe("queijo ralado"), "queijo parmesão");
+
+      expect((await candidatosDePar()).map((c) => c.geral)).not.toContain("queijo ralado");
+    }));
+
+  it("recusar um par não tira o ingrediente das propostas para outra palavra", () =>
+    withDb(async () => {
+      await semear();
+      await naDespensa("queijo mussarela");
+      await tambemPedido("queijo ralado", "Esfirra caseira");
+      await recusarPar(await idDe("queijo mussarela"), await idDe("queijo parmesão"));
+
+      const nomes = (await candidatosDePar()).map((c) => `${c.nome}->${c.geral}`);
+      expect(nomes).not.toContain("queijo mussarela->queijo parmesão");
+      expect(nomes).toContain("queijo mussarela->queijo ralado");
     }));
 
   // I4 da revisão: a exclusão olhava só se o lado ELA TEM já tinha par. O inverso de um par
@@ -214,20 +317,38 @@ describe("opcoesDeParecido", () => {
       expect(nomes.filter((n) => n === "ovo")).toHaveLength(1);
     }));
 
-  it("não oferece o que já conta como outra coisa", () =>
+  // O defeito dela, de 30/12/2026: "manteiga com sal não aparece manteiga". `manteiga` já resolvia
+  // `manteiga sem sal`, e o filtro antigo escondia da lista tudo que já tinha par — ou seja, o que
+  // ela mais usa. Aqui: `batata inglesa` tem par e continua sendo oferecida.
+  it("oferece o que ela tem mesmo que já tenha par", () =>
     withDb(async (db) => {
       await seedParaPares();
       await db.from("pantry").insert({ ingredient_id: await idDe("batata inglesa") });
       await ligarPar(await idDe("batata inglesa"), "batata");
-      expect(await opcoesDeParecido(await idDe("queijo parmesão"))).not.toContain("batata inglesa");
+      expect(await opcoesDeParecido(await idDe("queijo parmesão"))).toContain("batata inglesa");
     }));
 
-  it("não oferece nada quando o faltante já é lado geral de alguém", () =>
+  it("não oferece quem já é lado geral de alguém", () =>
+    withDb(async (db) => {
+      await seedParaPares();
+      await db.from("pantry").insert([
+        { ingredient_id: await idDe("batata inglesa") },
+        { ingredient_id: await idDe("batata") },
+      ]);
+      await ligarPar(await idDe("batata inglesa"), "batata");
+      // `batata` está na despensa, então apareceria na lista; sai por ser lado geral de alguém —
+      // escolhê-la faria corrente, e a guarda recusaria.
+      expect(await opcoesDeParecido(await idDe("queijo parmesão"))).not.toContain("batata");
+    }));
+
+  it("não oferece nada quando o próprio pedido já resolve outra coisa", () =>
     withDb(async (db) => {
       await seedParaPares();
       await db.from("pantry").insert({ ingredient_id: await idDe("batata inglesa") });
       await ligarPar(await idDe("batata inglesa"), "batata");
-      expect(await opcoesDeParecido(await idDe("batata"))).toEqual([]);
+      // Pedir "batata inglesa" numa receita: ela já resolve `batata`, então nenhuma escolha
+      // passaria a guarda do degrau e a tela não desenha controle nenhum.
+      expect(await opcoesDeParecido(await idDe("batata inglesa"))).toEqual([]);
     }));
 
   it("em lote: cada id recebe a mesma lista que receberia sozinho", () =>
@@ -244,8 +365,7 @@ describe("opcoesDeParecido", () => {
       expect([...lote.keys()].sort()).toEqual([parmesao, batata, ovo].sort());
       expect(lote.get(parmesao)).toEqual(await opcoesDeParecido(parmesao));
       expect(lote.get(ovo)).toEqual(await opcoesDeParecido(ovo));
-      // `batata` já é lado geral de alguém: nenhuma escolha passaria, nem sozinha nem em lote.
-      expect(lote.get(batata)).toEqual([]);
+      expect(lote.get(batata)).toEqual(await opcoesDeParecido(batata));
     }));
 
   it("não oferece o próprio ingrediente", () =>
@@ -259,4 +379,61 @@ describe("mensagemDePar", () => {
   it("é a mesma frase em todas as telas", () => {
     expect(mensagemDePar("gema", "ovo")).toContain('Agora "gema" resolve "ovo"');
   });
+});
+
+describe("a chave é o par inteiro", () => {
+  /**
+   * O defeito que originou a 0023, nas palavras dela: "quando boto um ele substitui pelo outro na
+   * tabela do que resolve o que". Escrito DIRETO na tabela de propósito: esta prova é da chave, e
+   * `ligarPar` só deixa de sobrescrever na task da biblioteca.
+   */
+  it("dois pares com o mesmo lado esquerdo convivem", () =>
+    withDb(async (db) => {
+      await semear();
+      const { error: erroClara } = await db.from("ingredients").insert({ canonical_name: "clara" });
+      expect(erroClara).toBeNull();
+      const ovo = await idDe("ovo");
+
+      const primeiro = await db.from("conta_como")
+        .insert({ ingredient_id: ovo, geral_id: await idDe("gema") });
+      expect(primeiro.error).toBeNull();
+      const segundo = await db.from("conta_como")
+        .insert({ ingredient_id: ovo, geral_id: await idDe("clara") });
+      expect(segundo.error).toBeNull();
+
+      const { data } = await db.from("conta_como").select("geral_id").eq("ingredient_id", ovo);
+      expect(data).toHaveLength(2);
+    }));
+
+  it("o mesmo par duas vezes continua sendo recusado pela chave", () =>
+    withDb(async (db) => {
+      await semear();
+      const ovo = await idDe("ovo");
+      const gema = await idDe("gema");
+      expect((await db.from("conta_como").insert({ ingredient_id: ovo, geral_id: gema })).error)
+        .toBeNull();
+      expect((await db.from("conta_como").insert({ ingredient_id: ovo, geral_id: gema })).error)
+        .not.toBeNull();
+    }));
+});
+
+describe("dizerQueResolve", () => {
+  // As duas telas gravam na MESMA direção desde a 0023: à esquerda o que ela tem. Antes a linha do
+  // faltante gravava ao contrário, e era a chave antiga que obrigava.
+  it("grava na direção de /ajustes: à esquerda o que ela tem", () =>
+    withDb(async () => {
+      await semear();   // `ovo` já está na despensa pelo cenário comum.
+
+      await dizerQueResolve(await idDe("gema"), "ovo");
+
+      expect(await geraisDe(await idDe("ovo"))).toEqual(["gema"]);
+      expect(await geraisDe(await idDe("gema"))).toEqual([]);
+    }));
+
+  it("diz a frase única, nomeando os dois lados", async () =>
+    withDb(async () => {
+      await semear();
+      const frase = await dizerQueResolve(await idDe("gema"), "ovo");
+      expect(frase).toContain('Agora "ovo" resolve "gema"');
+    }));
 });

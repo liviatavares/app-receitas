@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/supabase/db";
-import { avisosDaReceita, trocasDeNomes } from "@/lib/avisos";
+import { avisosDaReceita, substitutos, trocasDeNomes } from "@/lib/avisos";
 import type { Linha } from "@/lib/ranking";
 import Icone from "@/components/Icone";
 import { passosDoPreparo } from "@/lib/passos";
@@ -109,9 +109,9 @@ export default async function Receita(
     a.ingredients.canonical_name.localeCompare(b.ingredients.canonical_name, "pt-BR"),
   );
 
-  // O terceiro estado: ela TEM com o que fazer, só não o nome exato. Por ingrediente, porque é
-  // na linha do ingrediente que ela olha quando está de pé na cozinha. Os três conjuntos vão
-  // juntos porque o par resolve nos dois sentidos e só um deles vira "outro tipo" no banco.
+  // Quem cobre cada linha que ela não tem pelo nome exato. Por ingrediente, porque é na linha do
+  // ingrediente que ela olha quando está de pé na cozinha. Os três conjuntos vão juntos porque o
+  // par resolve nos dois sentidos e só um deles vira "outro tipo" no banco.
   const cobertoPor = new Map(
     (
       await trocasDeNomes(
@@ -119,7 +119,7 @@ export default async function Receita(
         linha ? lista.map((i) => i.ingredients.canonical_name) : [],
         linha?.missing_names ?? [],
       )
-    ).map((t) => [t.pede, t.tem]),
+    ).map((t) => [t.pede, t]),
   );
   const ativas = new Set((ligadas.data ?? []).map((t) => t.tag_id as string));
 
@@ -323,9 +323,19 @@ export default async function Receita(
                         recipeId={id}
                       />
                     </>
+                  ) : cobertoPor.get(nome)?.por === "par" ? (
+                    /* Ela TEM: algo da casa resolve o que a receita pede, e o par diz isso. O selo
+                       é o mesmo de "você tem" porque é o que é — o nome do substituto está ali só
+                       para ela saber o que pegar. Era aqui que o app dizia "no lugar", que é a
+                       frase do terceiro estado e sugeria um arranjo. */
+                    <p className="selo pronta">
+                      <Icone nome="confirma" /> Você tem {substitutos(cobertoPor.get(nome)!.tem)}
+                    </p>
                   ) : cobertoPor.has(nome) ? (
+                    /* O terceiro estado, que continua existindo: ela tem OUTRO TIPO da mesma
+                       coisa — pede parmesão, tem queijo. */
                     <p className="selo troca">
-                      <Icone nome="troca" /> Você tem {cobertoPor.get(nome)} no lugar
+                      <Icone nome="troca" /> Você tem {substitutos(cobertoPor.get(nome)!.tem)} no lugar
                     </p>
                   ) : naNoList.has(nome) ? (
                     /* Sem este selo a linha ficaria MUDA: desde 0021 o que está na no-list e ela

@@ -161,7 +161,7 @@ export async function semear() {
   // na tela, e aí o teste seguinte abre a receita já com "você tem X no lugar" em vez do faltante.
   await rest("DELETE", `/conta_como?ingredient_id=neq.${ing["queijo parmesão"]}`, undefined,
     "return=minimal");
-  await rest("POST", "/conta_como?on_conflict=ingredient_id",
+  await rest("POST", "/conta_como?on_conflict=ingredient_id,geral_id",
     [{ ingredient_id: ing["queijo parmesão"], geral_id: ing["queijo"] }],
     "return=minimal,resolution=merge-duplicates");
 

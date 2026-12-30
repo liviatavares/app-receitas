@@ -205,7 +205,7 @@ describe("a carne no renomear", () => {
 });
 
 describe("mensagemDeRenomear", () => {
-  const vazio = { receitas: [], anotacao: null, no_list: false, basico: false, geral: null, secao: null };
+  const vazio = { receitas: [], anotacao: null, no_list: false, basico: false, geral: [], filho: [], secao: null };
 
   it("renomeado", () =>
     expect(mensagemDeRenomear({ tipo: "renomeado", nome: "farinha de trigo", apelido: null }))
@@ -215,8 +215,30 @@ describe("mensagemDeRenomear", () => {
   it("fundido dizendo que o par do nome antigo se perdeu", () =>
     expect(mensagemDeRenomear({
       tipo: "fundido", nome: "queijo mussarela",
-      descartado: { ...vazio, geral: "leite" },
+      descartado: { ...vazio, geral: ["leite"] },
     })).toBe('Juntei com "queijo mussarela". Descartei: que o nome antigo resolvia "leite".'));
+
+  // Vários, desde a 0023: um ingrediente dela resolve quantas palavras forem precisas, e a fusão
+  // pode jogar fora mais de um par de uma vez.
+  it("fundido dizendo os dois pares que se perderam", () =>
+    expect(mensagemDeRenomear({
+      tipo: "fundido", nome: "ovo",
+      descartado: { ...vazio, geral: ["clara", "gema"] },
+    })).toBe('Juntei com "ovo". Descartei: que o nome antigo resolvia "clara" e "gema".'));
+
+  // O par perdido do outro lado: quem se perdeu resolvia o nome antigo, e não o contrário. Dizer
+  // "o nome antigo resolvia clara" seria mentira de direção, e ela refaria o par ao contrário.
+  it("fundido dizendo o par em que o nome antigo era o lado geral", () =>
+    expect(mensagemDeRenomear({
+      tipo: "fundido", nome: "ovo",
+      descartado: { ...vazio, filho: ["clara"] },
+    })).toBe('Juntei com "ovo". Descartei: que "clara" resolvia o nome antigo.'));
+
+  it("fundido dizendo os dois que resolviam o nome antigo", () =>
+    expect(mensagemDeRenomear({
+      tipo: "fundido", nome: "ovo",
+      descartado: { ...vazio, filho: ["clara", "gema"] },
+    })).toBe('Juntei com "ovo". Descartei: que "clara" e "gema" resolviam o nome antigo.'));
 
   // A seção é a última peça da lista: vem depois do par porque refazer um par é um clique em
   // Ajustes, e recategorizar é um clique na despensa — a ordem vai da perda mais cara para a mais
@@ -230,7 +252,7 @@ describe("mensagemDeRenomear", () => {
   it("fundido dizendo o par junto das outras perdas, nesta ordem", () =>
     expect(mensagemDeRenomear({
       tipo: "fundido", nome: "queijo mussarela",
-      descartado: { ...vazio, anotacao: "meio pacote", no_list: true, geral: "leite", secao: "armário" },
+      descartado: { ...vazio, anotacao: "meio pacote", no_list: true, geral: ["leite"], secao: "armário" },
     })).toBe('Juntei com "queijo mussarela". Descartei: a anotação da despensa ("meio pacote"); '
       + 'a marcação da no-list do nome antigo; que o nome antigo resolvia "leite"; '
       + 'que o nome antigo ficava em "armário".'));
@@ -254,7 +276,7 @@ describe("mensagemDeRenomear", () => {
     expect(mensagemDeRenomear({
       tipo: "fundido", nome: "azeite",
       descartado: { receitas: [{ titulo: "Falafel", campos: ["raw_text", "quantity"] }],
-        anotacao: "meio pacote", no_list: true, basico: false, geral: null, secao: null },
+        anotacao: "meio pacote", no_list: true, basico: false, geral: [], filho: [], secao: null },
     })).toBe(
       'Juntei com "azeite". Descartei: a anotação da despensa ("meio pacote"); ' +
       'em "Falafel", o texto e a quantidade da linha repetida; a marcação da no-list do nome antigo.'));

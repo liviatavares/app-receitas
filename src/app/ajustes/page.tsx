@@ -6,6 +6,7 @@ import RenomearIngrediente from "@/components/RenomearIngrediente";
 import Par from "@/components/Par";
 import {
   candidatosDePar,
+  paresAgrupados,
   desligarPar,
   ligarPar,
   mensagemDePar,
@@ -132,7 +133,12 @@ async function ligar(formData: FormData) {
 async function desfazerPar(formData: FormData) {
   "use server";
   try {
-    await desligarPar(String(formData.get("ingredient_id")));
+    // Os dois lados, e a ação RECUSA quando falta o geral: desfazer só o que ela apontou. Com
+    // `ovo` resolvendo `clara` e `gema`, apagar por ingrediente levaria o par que ela não tocou.
+    const esquerdo = String(formData.get("ingredient_id") ?? "");
+    const geral = String(formData.get("geral_id") ?? "");
+    if (!esquerdo || !geral) throw new Error("desfazer par: falta um dos dois lados.");
+    await desligarPar(esquerdo, geral);
   } catch (e) {
     redirect(`/ajustes?aviso=${encodeURIComponent((e as Error).message)}`);
   }
@@ -164,34 +170,6 @@ async function ler(tabela: "assumed_basics" | "no_list"): Promise<Item[]> {
     .map((i) => ({
       id: i.ingredient_id as string,
       nome: (i.ingredients as unknown as { canonical_name: string }).canonical_name,
-    }))
-    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-}
-
-type ParSalvo = { id: string; nome: string; geral: string };
-
-// As duas pontas sao a MESMA tabela, entao cada lado precisa dizer por qual chave estrangeira
-// entrou: sem os nomes das constraints o PostgREST nao sabe qual `ingredients` e qual.
-async function lerPares(): Promise<ParSalvo[]> {
-  const { data, error } = await getDb()
-    .from("conta_como")
-    .select(
-      "ingredient_id, filho:ingredients!conta_como_ingredient_id_fkey(canonical_name), " +
-        "geral:ingredients!conta_como_geral_id_fkey(canonical_name)",
-    );
-  if (error) throw new Error(`conta_como: ${error.message}`);
-  // O `select` montado por concatenação não é literal, e sem literal o cliente não deriva o tipo
-  // do embed; a forma está logo acima, na própria consulta.
-  type Linha = {
-    ingredient_id: string;
-    filho: { canonical_name: string };
-    geral: { canonical_name: string };
-  };
-  return ((data ?? []) as unknown as Linha[])
-    .map((p) => ({
-      id: p.ingredient_id,
-      nome: p.filho.canonical_name,
-      geral: p.geral.canonical_name,
     }))
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
@@ -239,7 +217,7 @@ export default async function Ajustes({
     ler("assumed_basics"),
     ler("no_list"),
     getDb().from("ingredients").select("canonical_name").order("canonical_name"),
-    lerPares(),
+    paresAgrupados(),
     candidatosDePar(),
   ]);
   if (ingredientes.error) throw new Error(`ingredientes: ${ingredientes.error.message}`);
@@ -293,7 +271,10 @@ export default async function Ajustes({
 
       <section className="painel">
         <h2>
-          O que resolve o quê <span className="contagem">{pares.length}</span>
+          O que resolve o quê{" "}
+          <span className="contagem">
+            {pares.reduce((soma, g) => soma + g.resolve.length, 0)}
+          </span>
         </h2>
         <p>
           Pares que valem na <em>sua</em> cozinha: quando você tem um, o app para de dizer que
@@ -305,8 +286,8 @@ export default async function Ajustes({
           <p className="vazio">Nenhum par ainda.</p>
         ) : (
           <ul className="itens">
-            {pares.map((p) => (
-              <Par key={p.id} id={p.id} nome={p.nome} geral={p.geral} acao={desfazerPar} />
+            {pares.map((grupo) => (
+              <Par key={grupo.id} grupo={grupo} acao={desfazerPar} />
             ))}
           </ul>
         )}
