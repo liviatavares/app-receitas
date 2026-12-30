@@ -158,7 +158,12 @@ def _extrair_da_midia(item_midia, etapas: Etapas):
         return None, None, None, item_midia.imagens, item_midia.legenda
     resultado = etapas.transcrever(item_midia.caminho_audio)
     util = resultado.texto if transcricao.util(resultado) else None
-    return util, resultado.texto, resultado.idioma, None, item_midia.legenda
+    # O idioma só acompanha a transcrição que FICOU. Descartado o áudio — música, ou fala em outra
+    # língua —, o que sobra como fonte é a legenda, e dizer ao modelo "a fonte está em espanhol"
+    # por causa de uma música espanhola num vídeo brasileiro fazia o modo de preparo sair em
+    # espanhol a partir de uma legenda em português. Era o caso da mousse proteica de chocolate.
+    # Sem idioma, o modelo lê o idioma da legenda sozinho — mesma razão da linha ~251.
+    return util, resultado.texto, (resultado.idioma if util else None), None, item_midia.legenda
 
 
 def processar_link(cli: Client, item: db.ItemFila, cfg: Config, *, etiquetas: list[str],

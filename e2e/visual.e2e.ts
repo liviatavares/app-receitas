@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { SERVICE, SUPABASE } from "./cenario";
 import { criarVigia } from "./vigia";
 
@@ -320,9 +320,13 @@ test("a 320 px, nenhum rótulo de aba quebra e nenhum título vaza da faixa", as
 
   // Título com palavra longa na faixa: quebra dentro da caixa. Com `overflow-x: hidden` no
   // body, o que passa da borda não é alcançável por rolagem nenhuma — some de vez.
+  await esperarHidratar(page);
   const vaza = await page.locator("main h1").first().evaluate((h) => {
+    const antes = h.textContent;
     h.textContent = "Macarraoaoalhoeoleocombrocolisepimentacalabresa";
-    return h.scrollWidth - h.clientWidth;
+    const medida = h.scrollWidth - h.clientWidth;
+    h.textContent = antes;  // devolve o texto: o que fica no DOM é o que o React espera achar
+    return medida;
   });
   expect(vaza).toBeLessThanOrEqual(1);
 });
@@ -343,6 +347,21 @@ test("no computador a faixa da receita não espreme o título em quatro colunas"
   expect(titulo.width).toBeGreaterThan(caixa.width * 0.8);
   expect(selo.y).toBeGreaterThan(titulo.y + titulo.height - 1);
 });
+
+/**
+ * Espera a hidratação terminar. Medida que MEXE no DOM precisa disto antes: escrever num nó que o
+ * React ainda vai hidratar faz ele achar um texto que o render dele não produz, e isso vira
+ * "Hydration failed" no console — foi o erro intermitente na home durante semanas.
+ *
+ * O sinal é o React ter encostado no nó: ao hidratar, ele pendura chaves `__react*` no elemento.
+ * `.botao-tema` é componente de cliente e está em toda página, então serve de sentinela.
+ */
+async function esperarHidratar(page: Page) {
+  await page.waitForFunction(() => {
+    const b = document.querySelector(".botao-tema");
+    return !!b && Object.keys(b).some((k) => k.startsWith("__react"));
+  });
+}
 
 /** Contraste WCAG 2 entre duas cores `rgb(r, g, b)` computadas pelo navegador. */
 function contrasteRgb(a: string, b: string): number {
@@ -402,4 +421,26 @@ test("o link que abre a receita é um alvo de toque de verdade", async ({ page }
 
 test("nenhum erro de console ou de hidratação nas telas novas", async () => {
   expect(problemas).toEqual([]);
+});
+
+test("sob o mouse, o texto do botão de linha não some no próprio hover", async ({ page }) => {
+  // `button[type="submit"]:hover` pinta o fundo com --acao-hover e é mais específico que
+  // `li button[type="submit"]`, que tinha posto a tinta em --texto-principal. Resultado: verde
+  // escuro sobre verde escuro no tema claro, e branco sobre amarelo claro no escuro — o rótulo
+  // sumia justamente enquanto ela mirava o botão.
+  for (const tema of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: tema });
+    await page.goto("/despensa");
+    const botao = page.getByRole("button", { name: "Salvar" }).first();
+    await botao.hover();
+    const cores = await botao.evaluate((e) => ({
+      tinta: getComputedStyle(e).color,
+      fundo: getComputedStyle(e).backgroundColor,
+    }));
+    // 4.5:1 é o mínimo da WCAG 1.4.3 para texto — e o rótulo de um botão é texto.
+    expect(
+      contrasteRgb(cores.tinta, cores.fundo),
+      `tema ${tema}: ${cores.tinta} sobre ${cores.fundo}`,
+    ).toBeGreaterThanOrEqual(4.5);
+  }
 });

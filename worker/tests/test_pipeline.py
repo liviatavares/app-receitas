@@ -1122,3 +1122,23 @@ def test_a_unidade_do_systemd_drena_e_sai():
     assert "-m worker" in exec_start[0]
     assert "--watch" not in exec_start[0]
     assert "Restart=on-failure" in unidade
+
+
+def test_audio_descartado_nao_manda_o_idioma_dele_ao_modelo():
+    """Áudio de música em espanhol num vídeo brasileiro: a transcrição é descartada por `util`,
+    mas o idioma DELA ia ao pedido assim mesmo. O prompt pede a extração no idioma da fonte, e o
+    modo de preparo saía em espanhol a partir de uma legenda em português.
+
+    Descartado o áudio, a fonte que resta é a legenda — e o idioma dela o modelo vê sozinho."""
+    item = midia.Video(caminho_audio=Path("/tmp/nao-existe.m4a"),
+                       legenda="Mousse de chocolate: bata tudo", duracao_s=30.0)
+    etapas = pipeline.Etapas(
+        baixar=lambda _url: item,
+        transcrever=lambda _p: transcricao.Resultado("Ya si quieres dinero, lo siento", "es", 0.98),
+        extrair=lambda **_k: None,
+    )
+    texto, bruta, idioma, _imagens, legenda = pipeline._extrair_da_midia(item, etapas)
+    assert texto is None, "música em espanhol não vira texto útil"
+    assert bruta == "Ya si quieres dinero, lo siento", "a bruta é guardada para ela colar à mão"
+    assert idioma is None, "o idioma do áudio descartado não descreve a fonte que sobrou"
+    assert legenda == "Mousse de chocolate: bata tudo"
