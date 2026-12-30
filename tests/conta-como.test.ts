@@ -244,6 +244,19 @@ describe("propor candidatos", () => {
       expect((await candidatosDePar()).some((c) => c.nome === "queijo mussarela")).toBe(false);
     }));
 
+  // O espelho do anterior, do outro lado da chave: a palavra PEDIDA já resolver outra coisa também
+  // faz `ligarPar` recusar ("já conta como…"), então propor o par é uma pergunta já respondida.
+  // O seletor da receita espelha os DOIS guardas; esta consulta espelhava um só.
+  it("a palavra pedida que já resolve outra coisa não é proposta", () =>
+    withDb(async () => {
+      await semear();
+      await naDespensa("queijo mussarela");
+      await tambemPedido("queijo ralado", "Esfirra caseira");
+      await ligarPar(await idDe("queijo ralado"), "queijo parmesão");
+
+      expect((await candidatosDePar()).map((c) => c.geral)).not.toContain("queijo ralado");
+    }));
+
   it("recusar um par não tira o ingrediente das propostas para outra palavra", () =>
     withDb(async () => {
       await semear();
