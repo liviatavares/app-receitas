@@ -12,13 +12,15 @@ import { fundirIngrediente } from "@/lib/renomear";
  */
 
 /** O canonical_name do lado geral de um ingrediente, ou null. */
-const geralDe = async (filho: string): Promise<string | null> => {
+/** Todos os lados gerais de um ingrediente, por nome e em ordem: desde a 0023 são vários. */
+const geraisDe = async (quem: string): Promise<string[]> => {
   const { data } = await getDb()
     .from("conta_como")
-    .select("geral_id, ingredients!conta_como_geral_id_fkey(canonical_name)")
-    .eq("ingredient_id", filho)
-    .maybeSingle();
-  return data ? (data.ingredients as unknown as { canonical_name: string }).canonical_name : null;
+    .select("ingredients!conta_como_geral_id_fkey(canonical_name)")
+    .eq("ingredient_id", quem);
+  return ((data ?? []) as unknown as { ingredients: { canonical_name: string } }[])
+    .map((p) => p.ingredients.canonical_name)
+    .sort((a, b) => a.localeCompare(b, "pt-BR"));
 };
 
 const semear = async () => {
@@ -64,8 +66,9 @@ describe("conta_como", () => {
 });
 
 describe("fundir com conta_como", () => {
-  // Review Focus 1.
-  it("lados gerais diferentes: o do sobrevivente fica, e o descarte entra no relatório", () =>
+  // Era Review Focus 1 do plano dos pares, e a resposta VIROU com a 0023: os dois lados gerais
+  // cabem, então a fusão junta em vez de escolher um e relatar descarte.
+  it("lados gerais diferentes: os dois ficam, e nada é relatado", () =>
     withDb(async (db) => {
       await semear();
       const antigo = await idDe("queijo ralado");
@@ -75,8 +78,8 @@ describe("fundir com conta_como", () => {
         { ingredient_id: vivo, geral_id: await idDe("tomate") },
       ]);
       const r = await fundirIngrediente(antigo, vivo);
-      expect(r.geral).toBe("leite");
-      expect(await geralDe(vivo)).toBe("tomate");
+      expect(r.geral).toEqual([]);
+      expect(await geraisDe(vivo)).toEqual(["leite", "tomate"]);
     }));
 
   it("só o antigo tem lado geral: a linha migra, e o relatório não acusa perda", () =>
@@ -86,8 +89,8 @@ describe("fundir com conta_como", () => {
       const vivo = await idDe("queijo mussarela");
       await db.from("conta_como").insert({ ingredient_id: antigo, geral_id: await idDe("leite") });
       const r = await fundirIngrediente(antigo, vivo);
-      expect(r.geral).toBeNull();
-      expect(await geralDe(vivo)).toBe("leite");
+      expect(r.geral).toEqual([]);
+      expect(await geraisDe(vivo)).toEqual(["leite"]);
     }));
 
   it("mesmo lado geral nos dois: nada se perde e nada é relatado", () =>
@@ -100,8 +103,8 @@ describe("fundir com conta_como", () => {
         { ingredient_id: antigo, geral_id: g },
         { ingredient_id: vivo, geral_id: g },
       ]);
-      expect((await fundirIngrediente(antigo, vivo)).geral).toBeNull();
-      expect(await geralDe(vivo)).toBe("leite");
+      expect((await fundirIngrediente(antigo, vivo)).geral).toEqual([]);
+      expect(await geraisDe(vivo)).toEqual(["leite"]);
     }));
 
   // Review Focus 2: sem isto o `check` aborta a transação inteira e a fusão falha.
@@ -112,7 +115,7 @@ describe("fundir com conta_como", () => {
       const vivo = await idDe("queijo mussarela");
       await db.from("conta_como").insert({ ingredient_id: vivo, geral_id: antigo });
       await fundirIngrediente(antigo, vivo);
-      expect(await geralDe(vivo)).toBeNull();
+      expect(await geraisDe(vivo)).toEqual([]);
     }));
 
   it("o antigo era o lado geral de um TERCEIRO: o terceiro passa a apontar para o sobrevivente", () =>
@@ -123,7 +126,7 @@ describe("fundir com conta_como", () => {
       const terceiro = await idDe("tomate");
       await db.from("conta_como").insert({ ingredient_id: terceiro, geral_id: antigo });
       await fundirIngrediente(antigo, vivo);
-      expect(await geralDe(terceiro)).toBe("queijo mussarela");
+      expect(await geraisDe(terceiro)).toEqual(["queijo mussarela"]);
     }));
 
   // Anti-goal: a marcação da no-list NÃO atravessa a relação, em nenhum sentido. A implementação
@@ -151,7 +154,7 @@ describe("fundir com conta_como", () => {
       await db.from("conta_como").insert({ ingredient_id: antigo, geral_id: vivo });
       await expect(fundirIngrediente(antigo, vivo)).resolves.toBeTruthy();
       // O par virou vazio na fusão (um ingrediente não conta como si mesmo), então some.
-      expect(await geralDe(vivo)).toBeNull();
+      expect(await geraisDe(vivo)).toEqual([]);
     }));
 
   // I5 da mesma revisão: a fusão é a SEGUNDA porta da relação, e escrevia um ciclo de dois que a

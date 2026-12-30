@@ -18,11 +18,13 @@ export type Descartado = {
   no_list: boolean;
   basico: boolean;
   /**
-   * O `canonical_name` do lado geral que o antigo tinha e que se perdeu na fusão — só quando o
-   * sobrevivente já tinha um OUTRO. Chama-se `geral`, e não `tipo`, porque `ResultadoRenomear`
-   * usa `tipo` como discriminante: dois `tipo` lado a lado seria armadilha de leitura.
+   * Os `canonical_name` dos lados gerais que o antigo resolvia e que se perderam na fusão — desde a
+   * 0024 são vários, em ordem alfabética, e `[]` quando nada se perdeu. Só entram aqui os pares que
+   * virariam ciclo: duplicata e auto-referência não perdem relação nenhuma. Chama-se `geral`, e não
+   * `tipo`, porque `ResultadoRenomear` usa `tipo` como discriminante: dois `tipo` lado a lado seria
+   * armadilha de leitura.
    */
-  geral: string | null;
+  geral: string[];
   /**
    * O `nome` da seção que o antigo tinha e que se perdeu na fusão — só quando o sobrevivente já
    * estava em OUTRA. Categorizar é trabalho dela, um ingrediente de cada vez; dizer onde aquilo
@@ -209,7 +211,9 @@ export function mensagemDeRenomear(r: ResultadoRenomear): string {
   if (d.basico) perdas.push("a marcação de básico presumido do nome antigo");
   // Por último na lista: é a perda mais abstrata das quatro, e a que ela mais facilmente refaz
   // (um clique em Ajustes). Dizer QUAL era o lado geral é o que torna refazer possível.
-  if (d.geral !== null) perdas.push(`que o nome antigo resolvia "${d.geral}"`);
+  if (d.geral.length > 0) {
+    perdas.push(`que o nome antigo resolvia ${enumerar(d.geral.map((g) => `"${g}"`))}`);
+  }
   // Por último: refazer um par é um clique em Ajustes, recategorizar é um clique na despensa. A
   // lista vai da perda mais cara de refazer para a mais barata.
   if (d.secao !== null) perdas.push(`que o nome antigo ficava em "${d.secao}"`);

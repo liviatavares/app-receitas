@@ -183,3 +183,91 @@ describe("fundir_ingrediente", () => {
       await expect(fundirIngrediente(i, i)).rejects.toThrow();
     }));
 });
+
+/**
+ * A fusão e os pares, depois da 0023: um ingrediente resolve várias palavras, então a função não
+ * pode mais ler "o lado geral do descartado" no singular nem apagar todos os pares do antigo
+ * quando o sobrevivente já tem um.
+ */
+describe("fundir_ingrediente e os pares múltiplos", () => {
+  const criar = async (...nomes: string[]) => {
+    const { error } = await getDb().from("ingredients")
+      .upsert(nomes.map((canonical_name) => ({ canonical_name })), { onConflict: "canonical_name" });
+    if (error) throw new Error(`criar: ${error.message}`);
+  };
+  const parear = async (quem: string, resolve: string) => {
+    const { error } = await getDb().from("conta_como")
+      .insert({ ingredient_id: await idDe(quem), geral_id: await idDe(resolve) });
+    if (error) throw new Error(`parear(${quem}, ${resolve}): ${error.message}`);
+  };
+  const resolve = async (nome: string): Promise<string[]> => {
+    const { data, error } = await getDb().from("conta_como")
+      .select("geral:ingredients!conta_como_geral_id_fkey(canonical_name)")
+      .eq("ingredient_id", await idDe(nome));
+    if (error) throw new Error(`resolve: ${error.message}`);
+    return ((data ?? []) as unknown as { geral: { canonical_name: string } }[])
+      .map((p) => p.geral.canonical_name).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  };
+  const resolvidoPor = async (nome: string): Promise<string[]> => {
+    const { data, error } = await getDb().from("conta_como")
+      .select("filho:ingredients!conta_como_ingredient_id_fkey(canonical_name)")
+      .eq("geral_id", await idDe(nome));
+    if (error) throw new Error(`resolvidoPor: ${error.message}`);
+    return ((data ?? []) as unknown as { filho: { canonical_name: string } }[])
+      .map((p) => p.filho.canonical_name).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  };
+
+  it("leva TODOS os pares do nome antigo", () =>
+    withDb(async () => {
+      await seedCenario();
+      await criar("ovo", "ovo caipira", "gema", "clara");
+      await parear("ovo caipira", "gema");
+      await parear("ovo caipira", "clara");
+
+      const d = await fundirIngrediente(await idDe("ovo caipira"), await idDe("ovo"));
+
+      expect(await resolve("ovo")).toEqual(["clara", "gema"]);
+      expect(d.geral).toEqual([]);
+    }));
+
+  it("descarta o par que viraria ciclo e diz qual no relatório", () =>
+    withDb(async () => {
+      await seedCenario();
+      await criar("ovo", "ovo caipira", "gema");
+      // `ovo caipira` resolve `gema`, e `gema` resolve `ovo`: migrar faria ovo↔gema.
+      await parear("ovo caipira", "gema");
+      await parear("gema", "ovo");
+
+      const d = await fundirIngrediente(await idDe("ovo caipira"), await idDe("ovo"));
+
+      expect(await resolve("ovo")).toEqual([]);
+      expect(await resolve("gema")).toEqual(["ovo"]);
+      expect(d.geral).toEqual(["gema"]);
+    }));
+
+  it("não duplica o par que o sobrevivente já tem, e nada se perdeu", () =>
+    withDb(async () => {
+      await seedCenario();
+      await criar("ovo", "ovo caipira", "gema");
+      await parear("ovo caipira", "gema");
+      await parear("ovo", "gema");
+
+      const d = await fundirIngrediente(await idDe("ovo caipira"), await idDe("ovo"));
+
+      expect(await resolve("ovo")).toEqual(["gema"]);
+      expect(d.geral).toEqual([]);
+    }));
+
+  it("como lado geral, leva todos os filhos do antigo", () =>
+    withDb(async () => {
+      await seedCenario();
+      await criar("ovo", "ovo caipira", "gema", "clara");
+      await parear("gema", "ovo caipira");
+      await parear("clara", "ovo caipira");
+      await parear("clara", "ovo");
+
+      await fundirIngrediente(await idDe("ovo caipira"), await idDe("ovo"));
+
+      expect(await resolvidoPor("ovo")).toEqual(["clara", "gema"]);
+    }));
+});
