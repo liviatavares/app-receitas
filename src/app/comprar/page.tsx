@@ -5,7 +5,7 @@ import Icone from "@/components/Icone";
 import SelecionarSecao from "@/components/SelecionarSecao";
 import TenhoParecido from "@/components/TenhoParecido";
 import { listaDeCompras, totalDeCoisas } from "@/lib/compras";
-import { dizerQueResolve, opcoesDeParecido } from "@/lib/conta-como";
+import { dizerQueResolve, opcoesDeParecidoEmLote } from "@/lib/conta-como";
 import { listarSecoes } from "@/lib/secoes";
 import { guardarIngredienteEm, marcarComprado } from "./actions";
 
@@ -68,10 +68,9 @@ export default async function Comprar({
   const [receitas, secoes] = await Promise.all([listaDeCompras(), listarSecoes()]);
 
   // As opções de "tenho parecido" dependem do ingrediente, e o mesmo ingrediente aparece em várias
-  // receitas: uma consulta por ingrediente DISTINTO, não por linha da tela.
-  const ids = [...new Set(receitas.flatMap((r) => r.itens.map((i) => i.ingredientId)))];
-  const opcoes = new Map(
-    await Promise.all(ids.map(async (id) => [id, await opcoesDeParecido(id)] as const)),
+  // receitas: um lote só para a tela inteira, não uma consulta por linha.
+  const opcoes = await opcoesDeParecidoEmLote(
+    receitas.flatMap((r) => r.itens.map((i) => i.ingredientId)),
   );
   const total = totalDeCoisas(receitas);
 

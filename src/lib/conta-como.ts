@@ -168,31 +168,56 @@ export function mensagemDePar(nome: string, geral: string): string {
  * que a ausência dele. Esse caso se resolve em /ajustes, que é onde os pares moram.
  */
 export async function opcoesDeParecido(ingredientId: string): Promise<string[]> {
+  return (await opcoesDeParecidoEmLote([ingredientId])).get(ingredientId) ?? [];
+}
+
+/**
+ * O mesmo, para a tela inteira de uma vez: as quatro listas que a resposta usa são as MESMAS para
+ * todos os ingredientes, e uma tela de compras com 27 faltantes fazia 27 clientes e 135 consultas
+ * para preencher uns `<select>`. Em lote são quatro, e ela está de pé no mercado.
+ *
+ * Devolve um mapa por id (ids repetidos contam uma vez só). Um id que já é lado geral de alguém vem
+ * com a lista vazia, pelo mesmo motivo de sempre: nenhuma escolha passaria.
+ */
+export async function opcoesDeParecidoEmLote(
+  ingredientIds: string[],
+): Promise<Map<string, string[]>> {
+  const ids = [...new Set(ingredientIds)];
+  const mapa = new Map<string, string[]>();
+  if (ids.length === 0) return mapa;
+
   const db = getDb();
-  const [jaEhGeral, filhos, despensa, basicos, nomes] = await Promise.all([
-    db.from("conta_como").select("ingredient_id").eq("geral_id", ingredientId).limit(1),
-    db.from("conta_como").select("ingredient_id"),
+  const [pares, despensa, basicos, nomes] = await Promise.all([
+    db.from("conta_como").select("ingredient_id, geral_id"),
     db.from("pantry").select("ingredient_id"),
     db.from("assumed_basics").select("ingredient_id"),
     db.from("ingredients").select("id, canonical_name"),
   ]);
-  for (const r of [jaEhGeral, filhos, despensa, basicos, nomes]) {
+  for (const r of [pares, despensa, basicos, nomes]) {
     if (r.error) throw new Error(`opcoesDeParecido: ${r.error.message}`);
   }
-  if ((jaEhGeral.data ?? []).length > 0) return [];
 
-  const jaEhFilho = new Set((filhos.data ?? []).map((f) => f.ingredient_id as string));
+  const jaEhFilho = new Set((pares.data ?? []).map((f) => f.ingredient_id as string));
+  const jaEhGeral = new Set((pares.data ?? []).map((f) => f.geral_id as string));
   const nomeDe = new Map((nomes.data ?? []).map((i) => [i.id as string, i.canonical_name as string]));
-  const emCasa = new Set([
+  const emCasa = [...new Set([
     ...(despensa.data ?? []).map((p) => p.ingredient_id as string),
     ...(basicos.data ?? []).map((b) => b.ingredient_id as string),
-  ]);
+  ])];
 
-  return [...emCasa]
-    .filter((id) => id !== ingredientId && !jaEhFilho.has(id))
-    .map((id) => nomeDe.get(id))
-    .filter((n): n is string => n !== undefined)
-    .sort((a, b) => a.localeCompare(b, "pt-BR"));
+  for (const id of ids) {
+    mapa.set(
+      id,
+      jaEhGeral.has(id)
+        ? []
+        : emCasa
+            .filter((outro) => outro !== id && !jaEhFilho.has(outro))
+            .map((outro) => nomeDe.get(outro))
+            .filter((n): n is string => n !== undefined)
+            .sort((a, b) => a.localeCompare(b, "pt-BR")),
+    );
+  }
+  return mapa;
 }
 
 /**

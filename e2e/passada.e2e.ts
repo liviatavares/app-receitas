@@ -75,6 +75,13 @@ test("home: as três faixas, busca e filtro por etiqueta", async ({ page }) => {
   const arroz = page.locator("li.cartao").filter({ hasText: "Arroz de forno com queijo" });
   await expect(arroz).toContainText("1 troca de tipo");
 
+  // E o cartão de quem só "tem tudo" porque o buraco está na no-list diz isso na própria frase:
+  // ela não tem bacon, e "Você tem tudo" seco faria a lista de compras e a home se contradizerem.
+  const carbonara = page.locator("li.cartao").filter({ hasText: "Carbonara de bacon" });
+  await expect(carbonara).toContainText("contém bacon");
+  await expect(carbonara).toContainText("Você tem tudo que usa");
+  await expect(carbonara.getByText("Você tem tudo", { exact: true })).toHaveCount(0);
+
   await page.getByPlaceholder("Buscar pelo título").fill("omelete");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/q=omelete/);
@@ -564,7 +571,10 @@ test("receita: a linha do faltante aceita 'tenho parecido', e a da no-list se ex
   await page.getByLabel("O que resolve grão-de-bico").selectOption("arroz");
   await linha.getByRole("button", { name: "Tenho parecido" }).click();
 
-  await expect(page.getByRole("status")).toContainText('Agora "grão-de-bico" resolve "arroz"');
+  // `p[role="status"]`, e não o papel solto: em desenvolvimento o indicador "Rendering..." do
+  // próprio Next também é um `status`, e o seletor do app é o que o resto desta passada usa.
+  await expect(page.locator('p[role="status"]'))
+    .toContainText('Agora "grão-de-bico" resolve "arroz"');
   await expect(page.locator("li.ingrediente")
     .filter({ has: page.getByLabel("Texto de grão-de-bico") }))
     .toContainText("Você tem arroz no lugar");

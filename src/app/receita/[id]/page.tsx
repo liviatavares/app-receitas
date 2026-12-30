@@ -10,7 +10,7 @@ import RenomearIngrediente from "@/components/RenomearIngrediente";
 import { mensagemDeRenomear, renomearIngrediente } from "@/lib/renomear";
 import SeletorIngrediente, { type AcoesSeletor } from "@/components/SeletorIngrediente";
 import TenhoParecido from "@/components/TenhoParecido";
-import { dizerQueResolve, opcoesDeParecido } from "@/lib/conta-como";
+import { dizerQueResolve, opcoesDeParecidoEmLote } from "@/lib/conta-como";
 import {
   adicionarIngrediente,
   alternarEtiqueta,
@@ -90,16 +90,20 @@ export default async function Receita(
   // não de `no_list_hits`: aquela lista inclui o que ela tem, e a linha de `cominho` na despensa
   // diria "você não usa" em vez de "você tem".
   const naNoList = new Set(linha?.nolist_names ?? []);
-  // Só os faltantes ganham o controle: é na linha deles que ela discorda do app. Uma consulta por
-  // faltante, e não por ingrediente da receita.
+  // Só os faltantes ganham o controle: é na linha deles que ela discorda do app. Um lote só para a
+  // receita inteira — as listas que a resposta usa são as mesmas para todos eles.
+  const idDoFaltante = new Map(
+    [...faltantes].map((nome) => [
+      nome,
+      ((itens.data ?? []) as unknown as Ingrediente[])
+        .find((i) => i.ingredients.canonical_name === nome)?.ingredient_id,
+    ]),
+  );
+  const porId = await opcoesDeParecidoEmLote(
+    [...idDoFaltante.values()].filter((id): id is string => id !== undefined),
+  );
   const parecidos = new Map(
-    await Promise.all(
-      [...faltantes].map(async (nome) => {
-        const item = ((itens.data ?? []) as unknown as Ingrediente[])
-          .find((i) => i.ingredients.canonical_name === nome);
-        return [nome, item ? await opcoesDeParecido(item.ingredient_id) : []] as const;
-      }),
-    ),
+    [...idDoFaltante].map(([nome, id]) => [nome, (id && porId.get(id)) || []]),
   );
   const lista = ((itens.data ?? []) as unknown as Ingrediente[]).sort((a, b) =>
     a.ingredients.canonical_name.localeCompare(b.ingredients.canonical_name, "pt-BR"),
@@ -238,6 +242,7 @@ export default async function Receita(
           (linha.missing_count === 0 ? (
             <p className="selo pronta">
               <Icone nome="confirma" /> Você tem tudo
+              {linha.nolist_names.length > 0 ? " que usa" : ""}
             </p>
           ) : (
             <p className={`selo ${linha.missing_count === 1 ? "falta" : "falta2"}`}>

@@ -7,6 +7,7 @@ import {
   ligarPar,
   mensagemDePar,
   opcoesDeParecido,
+  opcoesDeParecidoEmLote,
   recusarPar,
   resolverExistente,
 } from "@/lib/conta-como";
@@ -227,6 +228,24 @@ describe("opcoesDeParecido", () => {
       await db.from("pantry").insert({ ingredient_id: await idDe("batata inglesa") });
       await ligarPar(await idDe("batata inglesa"), "batata");
       expect(await opcoesDeParecido(await idDe("batata"))).toEqual([]);
+    }));
+
+  it("em lote: cada id recebe a mesma lista que receberia sozinho", () =>
+    withDb(async (db) => {
+      await seedParaPares();
+      await db.from("pantry").insert({ ingredient_id: await idDe("batata inglesa") });
+      await ligarPar(await idDe("batata inglesa"), "batata");
+      const parmesao = await idDe("queijo parmesão");
+      const batata = await idDe("batata");
+      const ovo = await idDe("ovo");
+
+      const lote = await opcoesDeParecidoEmLote([parmesao, batata, ovo, parmesao]);
+
+      expect([...lote.keys()].sort()).toEqual([parmesao, batata, ovo].sort());
+      expect(lote.get(parmesao)).toEqual(await opcoesDeParecido(parmesao));
+      expect(lote.get(ovo)).toEqual(await opcoesDeParecido(ovo));
+      // `batata` já é lado geral de alguém: nenhuma escolha passaria, nem sozinha nem em lote.
+      expect(lote.get(batata)).toEqual([]);
     }));
 
   it("não oferece o próprio ingrediente", () =>

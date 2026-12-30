@@ -143,6 +143,10 @@ export async function semear() {
 
   // O par confirmado: `queijo parmesão` conta como `queijo`. Com `queijo` na despensa, a receita
   // que pede parmesão cai no terceiro estado — tem com o que fazer, só não o nome exato.
+  // Só o par semeado sobrevive: uma passada que falhe no meio deixa para trás o par que ela criou
+  // na tela, e aí o teste seguinte abre a receita já com "você tem X no lugar" em vez do faltante.
+  await rest("DELETE", `/conta_como?ingredient_id=neq.${ing["queijo parmesão"]}`, undefined,
+    "return=minimal");
   await rest("POST", "/conta_como?on_conflict=ingredient_id",
     [{ ingredient_id: ing["queijo parmesão"], geral_id: ing["queijo"] }],
     "return=minimal,resolution=merge-duplicates");
