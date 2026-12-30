@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { definirSecao, listarSecoes } from "@/lib/secoes";
+import { agruparPorSecao, definirSecao, listarSecoes } from "@/lib/secoes";
 import { idDe, withDb } from "./helpers/db";
 
 /**
@@ -51,4 +51,21 @@ describe("etiquetas", () => {
       const { data } = await db.from("tags").select("kind").eq("name", "sobremesa").single();
       expect(data?.kind).toBe("meal");
     }));
+});
+
+describe("agruparPorSecao", () => {
+  const secoes = [{ id: "g", nome: "geladeira", ordem: 1 }, { id: "a", nome: "armário", ordem: 2 }];
+
+  it("agrupa na ordem das seções, com sem-seção por último e grupo vazio fora", () => {
+    const g = agruparPorSecao(
+      [{ nome: "arroz", secaoId: "a" }, { nome: "temperos", secaoId: null }, { nome: "ovo", secaoId: "g" }],
+      secoes,
+    );
+    expect(g.map((x) => [x.secao?.nome ?? null, x.itens.map((i) => i.nome)]))
+      .toEqual([["geladeira", ["ovo"]], ["armário", ["arroz"]], [null, ["temperos"]]]);
+  });
+
+  it("tudo sem seção: um grupo só", () => {
+    expect(agruparPorSecao([{ nome: "ovo", secaoId: null }], secoes).map((x) => x.secao)).toEqual([null]);
+  });
 });

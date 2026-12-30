@@ -747,6 +747,27 @@ li > form + form {
   margin: 0 0 var(--espaco-12);
 }
 
+/* A despensa separada por onde a coisa fica guardada. O bloco da secao nao ganha fundo proprio:
+   ele ja vive dentro de `.grupo`, e dois fundos empilhados viram caixa dentro de caixa. O que
+   separa um grupo do outro e o espaco e o titulo. */
+.secao + .secao {
+  margin-top: var(--espaco-16);
+}
+
+.secao > h3 {
+  margin: 0 0 var(--espaco-8);
+  font: var(--texto-rotulo);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--texto-secundario);
+}
+
+/* O seletor de secao e mais estreito que o campo de quantidade: e uma escolha entre duas ou tres
+   coisas, nao um texto livre. */
+.guardar-em select {
+  min-width: 0;
+}
+
 .contagem {
   display: inline-grid;
   place-items: center;
