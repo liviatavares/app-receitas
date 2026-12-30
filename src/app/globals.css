@@ -502,6 +502,20 @@ section[role="group"] button {
   font-weight: 400;
 }
 
+/* E o hover DELE, que também precisa vencer `button[type="submit"]:hover`: sem esta regra o fundo
+   virava --acao-hover e a tinta ficava em --texto-principal, dando 1,8:1 no tema claro (verde
+   escuro sobre verde escuro) e tão pouco no escuro (branco sobre amarelo claro). O rótulo sumia
+   justamente enquanto ela mirava o botão. O botão discreto escurece de leve e marca a borda, que
+   é o que o hover precisa dizer: "é aqui". */
+li button[type="submit"]:hover:not(:disabled),
+li button:hover:not(:disabled),
+button[aria-pressed]:hover:not(:disabled),
+section[role="group"] button:hover:not(:disabled) {
+  color: var(--texto-principal);
+  background: var(--fundo-sutil);
+  border-color: var(--texto-secundario);
+}
+
 /* O seletor de linha acompanha o botão de linha, e os dois respeitam o mínimo de 40 px que a
    biblioteca de componentes manda — com 0,9 rem e 8 px de recheio dava 36, e a tela de compras
    é justamente a que ela usa de pé, com uma mão só. */
