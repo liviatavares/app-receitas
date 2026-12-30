@@ -7,6 +7,7 @@ import TenhoParecido from "@/components/TenhoParecido";
 import { listaDeCompras, totalDeCoisas } from "@/lib/compras";
 import { dizerQueResolve, opcoesDeParecidoEmLote } from "@/lib/conta-como";
 import { listarSecoes } from "@/lib/secoes";
+import { enderecoCurto, enderecosDasReceitas, semTitulo } from "@/lib/titulo";
 import { guardarIngredienteEm, marcarComprado } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -65,7 +66,12 @@ export default async function Comprar({
   searchParams: Promise<{ aviso?: string }>;
 }) {
   const { aviso } = await searchParams;
-  const [receitas, secoes] = await Promise.all([listaDeCompras(), listarSecoes()]);
+  // O endereço vem à parte: `lista_de_compras()` não devolve `source_url`, e `ReceitaDeCompra` não
+  // ganha campo — misturar duas consultas dentro de `listaDeCompras` esconderia a segunda ida ao
+  // banco. Aqui ela NÃO batiza: o campo de dar nome vive na home e na tela da receita.
+  const [receitas, secoes, enderecos] = await Promise.all([
+    listaDeCompras(), listarSecoes(), enderecosDasReceitas(),
+  ]);
 
   // As opções de "tenho parecido" dependem do ingrediente, e o mesmo ingrediente aparece em várias
   // receitas: um lote só para a tela inteira, não uma consulta por linha.
@@ -96,14 +102,20 @@ export default async function Comprar({
       {receitas.length === 0 ? (
         <p className="vazio">Nada a comprar: tudo que as suas receitas pedem você tem.</p>
       ) : (
-        receitas.map((r) => (
+        receitas.map((r) => {
+          const url = enderecos.get(r.recipeId) ?? "";
+          const sem = semTitulo({ title: r.titulo, source_url: url });
+          return (
           <section key={r.recipeId} className="grupo">
             <h2>
-              <Link href={`/receita/${r.recipeId}`}>{r.titulo}</Link>{" "}
+              <Link href={`/receita/${r.recipeId}`}>{sem ? "Sem título" : r.titulo}</Link>{" "}
               <span className="contagem">
                 {r.faltam === 1 ? "falta 1" : `faltam ${r.faltam}`}
               </span>
             </h2>
+            {/* O endereço embaixo, como apoio e não como link: sem ele, duas seções "Sem título"
+                nesta lista são indistinguíveis — é o anti-objetivo do desenho. */}
+            {sem && <p className="endereco-receita">{enderecoCurto(url)}</p>}
             <ul className="itens">
               {r.itens.map((i) => (
                 <li key={i.ingredientId} className="item">
@@ -141,7 +153,8 @@ export default async function Comprar({
               ))}
             </ul>
           </section>
-        ))
+          );
+        })
       )}
     </main>
   );

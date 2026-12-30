@@ -246,6 +246,37 @@ test("ajustes: básicos presumidos e no-list", async ({ page }) => {
     .toHaveCount(0);
 });
 
+// ANTES do teste da receita com etiqueta, de propósito: é lá que ela batiza a receita sem nome pelo
+// cartão da home, e depois disso não existe mais receita sem nome na passada. A passada é uma
+// história em ordem, e esta cena vem antes daquela.
+test("receita sem título: a faixa diz Sem título, e salvar o preparo não exige batizar", async ({ page }) => {
+  // Direto pela URL, e não pelo cartão da home: este teste é da TELA DA RECEITA, e amarrá-lo ao
+  // texto do cartão o faria quebrar por motivo alheio.
+  await page.goto(`/receita/${await idDaReceita("https://vm.tiktok.com/ZMabcdef/")}`);
+
+  await expect(page.getByRole("heading", { name: "Sem título", level: 1 })).toBeVisible();
+  // O campo nasce VAZIO: hoje ele nasce com o link dentro, e ela tem de apagar antes de escrever.
+  await expect(page.getByLabel("Título", { exact: true })).toHaveValue("");
+
+  // A armadilha: `editarReceita` recusa título em branco. Salvar o preparo sem batizar tem de
+  // gravar o preparo e deixar o título quieto, em vez de recusar o formulário inteiro.
+  const preparo = page.getByLabel("Modo de preparo", { exact: true });
+  await preparo.fill("Bater tudo e assar.");
+  // O preenchimento tem de ter PEGADO antes do clique: em modo de desenvolvimento esta é a primeira
+  // compilação de /receita/[id] na passada, e um fill feito antes da hidratação some quando o React
+  // assume o formulário.
+  await expect(preparo).toHaveValue("Bater tudo e assar.", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Salvar a receita" }).click();
+  await expect(page.getByText("O título não pode ficar em branco")).toHaveCount(0);
+  // Em modo de desenvolvimento esta é a primeira gravação em /receita/[id] da passada, e compilar a
+  // server action leva mais do que os 5 s de uma asserção — o mesmo motivo do `waitForURL` no teste
+  // seguinte. Provado em 30/12/2026: com o teste sozinho o banco mostra o preparo gravado e o título
+  // intacto; o que falta é tempo, não gravação.
+  await expect(page.getByLabel("Modo de preparo", { exact: true }))
+    .toHaveValue("Bater tudo e assar.", { timeout: 20_000 });
+  await expect(page.getByRole("heading", { name: "Sem título", level: 1 })).toBeVisible();
+});
+
 test("receita: etiqueta, correção manual e transcrição colada", async ({ page }) => {
   vigiar(page);
   // Chega pela home, como ela chegaria. (Depois de uma transcrição colada a
@@ -363,28 +394,20 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   await page.goto("/");
   const precisam = page.locator("section").filter({ has: page.getByRole("heading", { name: /precisam de você/i }) });
   await expect(precisam).toBeVisible();
-  await expect(precisam.getByRole("link", { name: "https://vm.tiktok.com/ZMabcdef/" })).toBeVisible();
+  // A receita sem nome: "Sem título" como link, o endereço como apoio, e UM link por cartão.
+  await expect(precisam.getByRole("link", { name: "Sem título" })).toBeVisible();
+  await expect(precisam.getByText("vm.tiktok.com/ZMabcdef")).toBeVisible();
+  await expect(precisam.getByRole("link", { name: "https://vm.tiktok.com/ZMabcdef/" })).toHaveCount(0);
+
+  // E ela batiza dali mesmo: o nome entra no lugar do endereço.
+  await precisam.getByLabel("Dar um nome à receita de vm.tiktok.com/ZMabcdef").fill("Brigadeiro de colher");
+  await precisam.getByRole("button", { name: "OK" }).first().click();
+  const precisamDepois = page.locator("section").filter({ has: page.getByRole("heading", { name: /precisam de você/i }) });
+  await expect(precisamDepois.getByRole("link", { name: "Brigadeiro de colher" })).toBeVisible();
+  await expect(precisamDepois.getByText("vm.tiktok.com/ZMabcdef")).toHaveCount(0);
   await precisam.getByRole("link", { name: "Arroz de forno com queijo" }).click();
   await expect(page.getByRole("heading", { name: "Arroz de forno com queijo", level: 1 })).toBeVisible();
   await expect(page.getByRole("link", { name: "Ver vídeo original" })).toBeVisible();
-});
-
-test("receita sem título: a faixa diz Sem título, e salvar o preparo não exige batizar", async ({ page }) => {
-  // Direto pela URL, e não pelo cartão da home: este teste é da TELA DA RECEITA, e amarrá-lo ao
-  // texto do cartão o faria quebrar por motivo alheio.
-  await page.goto(`/receita/${await idDaReceita("https://vm.tiktok.com/ZMabcdef/")}`);
-
-  await expect(page.getByRole("heading", { name: "Sem título", level: 1 })).toBeVisible();
-  // O campo nasce VAZIO: hoje ele nasce com o link dentro, e ela tem de apagar antes de escrever.
-  await expect(page.getByLabel("Título", { exact: true })).toHaveValue("");
-
-  // A armadilha: `editarReceita` recusa título em branco. Salvar o preparo sem batizar tem de
-  // gravar o preparo e deixar o título quieto, em vez de recusar o formulário inteiro.
-  await page.getByLabel("Modo de preparo", { exact: true }).fill("Bater tudo e assar.");
-  await page.getByRole("button", { name: "Salvar a receita" }).click();
-  await expect(page.getByText("O título não pode ficar em branco")).toHaveCount(0);
-  await expect(page.getByLabel("Modo de preparo", { exact: true })).toHaveValue("Bater tudo e assar.");
-  await expect(page.getByRole("heading", { name: "Sem título", level: 1 })).toBeVisible();
 });
 
 test("importar: colar links, repetidos, ignorados e retentar", async ({ page }) => {
@@ -574,6 +597,38 @@ test("comprar: a ordem, o comprei, e guardar em uma seção", async ({ page }) =
     method: "DELETE",
     headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` },
   });
+});
+
+/** Mexe no título de uma receita direto no banco, e devolve como estava. */
+async function porTitulo(url: string, titulo: string) {
+  await fetch(`${SUPABASE}/rest/v1/recipes?source_url=eq.${encodeURIComponent(url)}`, {
+    method: "PATCH",
+    headers: {
+      apikey: SERVICE, Authorization: `Bearer ${SERVICE}`,
+      "Content-Type": "application/json", Prefer: "return=minimal",
+    },
+    body: JSON.stringify({ title: titulo }),
+  });
+}
+
+// A terceira tela que mostra título de receita. Aqui ela não batiza — o campo vive na home e na
+// receita —, mas o endereço aparece: sem ele, duas seções "Sem título" na lista de compras são
+// indistinguíveis. A receita sem nome da semeadura não tem ingrediente nenhum e por isso nunca cai
+// nesta tela, então o teste deixa uma receita COM faltante sem nome por um instante e devolve.
+test("comprar: a receita sem nome diz Sem título, com o endereço embaixo", async ({ page }) => {
+  vigiar(page);
+  const url = "https://instagram.com/reel/BBB222";
+  await porTitulo(url, url);
+  try {
+    await page.goto("/comprar");
+    await expect(page.getByRole("link", { name: "Sem título" })).toBeVisible();
+    await expect(page.getByText("instagram.com/reel/BBB222")).toBeVisible();
+    await expect(page.getByRole("link", { name: url })).toHaveCount(0);
+    // Um link por seção, o do título: o endereço é apoio.
+    await expect(page.getByRole("link", { name: "instagram.com/reel/BBB222" })).toHaveCount(0);
+  } finally {
+    await porTitulo(url, "Salada de grão-de-bico");
+  }
 });
 
 test("receita: a linha do faltante aceita 'tenho parecido', e a da no-list se explica", async ({ page }) => {

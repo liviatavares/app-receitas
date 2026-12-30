@@ -1,12 +1,68 @@
 import Link from "next/link";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import Icone from "@/components/Icone";
 import { getDb } from "@/lib/supabase/db";
 import { avisosDeNomes } from "@/lib/avisos";
 import { agruparPorDistancia, filtrar, precisamDeVoce, type Linha } from "@/lib/ranking";
+import { enderecoCurto, enderecosDasReceitas, semTitulo } from "@/lib/titulo";
+import { editarReceita } from "@/app/receita/[id]/actions";
 
 export const dynamic = "force-dynamic";
 
-type Params = { etq?: string | string[]; q?: string };
+type Params = { etq?: string | string[]; q?: string; aviso?: string };
+
+/**
+ * Batizar uma receita sem nome pelo próprio cartão. Leva ao mesmo `editarReceita` da tela da
+ * receita — nada de segundo caminho de gravação — e a recusa viaja pelo `?aviso=`, como em
+ * `/ajustes`, em vez de virar tela de erro do Next.
+ */
+async function batizar(formData: FormData) {
+  "use server";
+  try {
+    await editarReceita(String(formData.get("recipe_id")), { title: String(formData.get("title") ?? "") });
+  } catch (e) {
+    redirect(`/?aviso=${encodeURIComponent((e as Error).message)}`);
+  }
+  revalidatePath("/");
+  redirect("/");
+}
+
+/**
+ * O título do cartão, nas DUAS listas da home. Era markup repetido; virou um lugar só quando a
+ * receita sem nome passou a ter endereço e campo de batizar — duas cópias discordariam no primeiro
+ * conserto.
+ *
+ * UM link por cartão, sempre o do título: o clique mais frequente do app não pode sumir por falta
+ * de nome, e o endereço é apoio para ela saber QUAL receita é — sem ele, dois cartões "Sem título"
+ * são indistinguíveis.
+ */
+function TituloDoCartao({ recipeId, title, sourceUrl }: {
+  recipeId: string; title: string; sourceUrl: string | undefined;
+}) {
+  const sem = sourceUrl !== undefined && semTitulo({ title, source_url: sourceUrl });
+  const endereco = sem ? enderecoCurto(sourceUrl!) : "";
+  return (
+    <>
+      <h3 className="titulo-cartao">
+        <Link href={`/receita/${recipeId}`}>{sem ? "Sem título" : title}</Link>
+      </h3>
+      {sem && (
+        <>
+          <p className="endereco-receita">{endereco}</p>
+          <form action={batizar} className="batizar">
+            <input type="hidden" name="recipe_id" value={recipeId} />
+            {/* `aria-label` com o endereço dentro: "dar um nome" sozinho se repetiria em cada
+                cartão sem título, e a leitura de tela não diria qual receita é qual. */}
+            <input name="title" required placeholder="dar um nome…"
+              aria-label={`Dar um nome à receita de ${endereco}`} />
+            <button type="submit">OK</button>
+          </form>
+        </>
+      )}
+    </>
+  );
+}
 
 async function normalizar(termo: string): Promise<string> {
   const { data, error } = await getDb().rpc("normalize_ingredient", { t: termo });
@@ -42,13 +98,11 @@ function Selo({ linha }: { linha: Linha }) {
   );
 }
 
-function Cartao({ linha }: { linha: Linha }) {
+function Cartao({ linha, endereco }: { linha: Linha; endereco: string | undefined }) {
   const avisos = avisosDeNomes(linha.no_list_hits);
   return (
     <li className="cartao">
-      <h3 className="titulo-cartao">
-        <Link href={`/receita/${linha.recipe_id}`}>{linha.title}</Link>
-      </h3>
+      <TituloDoCartao recipeId={linha.recipe_id} title={linha.title} sourceUrl={endereco} />
       {linha.status === "incomplete" && <p className="apoio">receita incompleta</p>}
       {linha.tags.length > 0 && <p className="apoio">{linha.tags.join(", ")}</p>}
       {avisos.length > 0 && (
@@ -68,13 +122,15 @@ function Cartao({ linha }: { linha: Linha }) {
   );
 }
 
-function Grupo({ nome, linhas, recolhivel = false }: {
-  nome: string; linhas: Linha[]; recolhivel?: boolean;
+function Grupo({ nome, linhas, enderecos, recolhivel = false }: {
+  nome: string; linhas: Linha[]; enderecos: Map<string, string>; recolhivel?: boolean;
 }) {
   const miolo =
     linhas.length === 0
       ? <p className="vazio">Nada por enquanto. Quando a despensa tiver o que falta, a receita aparece aqui.</p>
-      : <ul className="cartoes">{linhas.map((r) => <Cartao key={r.recipe_id} linha={r} />)}</ul>;
+      : <ul className="cartoes">{linhas.map((r) => (
+          <Cartao key={r.recipe_id} linha={r} endereco={enderecos.get(r.recipe_id)} />
+        ))}</ul>;
 
   const titulo = <>{nome} <span className="contagem">{linhas.length}</span></>;
 
@@ -102,10 +158,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   const busca = (p.q ?? "").trim();
 
   const db = getDb();
-  const [dist, tags, buscaNorm] = await Promise.all([
+  const [dist, tags, buscaNorm, enderecos] = await Promise.all([
     db.rpc("recipe_distances"),
     db.from("tags").select("name").order("name"),
     busca ? normalizar(busca) : Promise.resolve(""),
+    // `recipe_distances()` não devolve `source_url`: uma consulta a mais para a tela inteira, e
+    // não coluna nova na função — decisão de 30/12/2026, para uma mudança de apresentação não
+    // custar migração de derruba-e-recria na base de uso.
+    enderecosDasReceitas(),
   ]);
   if (dist.error) throw new Error(`recipe_distances: ${dist.error.message}`);
   if (tags.error) throw new Error(`tags: ${tags.error.message}`);
@@ -117,6 +177,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
 
   return (
     <main data-pagina="receitas">
+      {/* A recusa de `batizar` chega por aqui, no mesmo formato de `/ajustes` e da receita. */}
+      {p.aviso && <p role="status" className="aviso">{p.aviso}</p>}
       {/* UM formulário só, envolvendo a faixa E as pílulas. Em dois formulários, cada um
           precisava carregar o parâmetro do outro como campo oculto — e o oculto só sabe o que
           está na URL, não o que ela acabou de digitar. Resultado: digitar "bolo", marcar "doce"
@@ -158,9 +220,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
       </form>
 
       <div className="grupos">
-        <Grupo nome="Dá pra fazer agora" linhas={g.agora} />
-        <Grupo nome="Falta 1 coisa" linhas={g.falta1} />
-        <Grupo nome="Falta 2 ou mais" linhas={g.falta2mais} recolhivel />
+        <Grupo nome="Dá pra fazer agora" linhas={g.agora} enderecos={enderecos} />
+        <Grupo nome="Falta 1 coisa" linhas={g.falta1} enderecos={enderecos} />
+        <Grupo nome="Falta 2 ou mais" linhas={g.falta2mais} enderecos={enderecos} recolhivel />
       </div>
 
       {atencao.length > 0 && (
@@ -172,9 +234,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
           <ul className="cartoes">
             {atencao.map((r) => (
               <li key={r.recipe_id} className="cartao">
-                <h3 className="titulo-cartao">
-                  <Link href={`/receita/${r.recipe_id}`}>{r.title}</Link>
-                </h3>
+                <TituloDoCartao recipeId={r.recipe_id} title={r.title}
+                  sourceUrl={enderecos.get(r.recipe_id)} />
                 <p className="apoio">{motivo(r)}</p>
               </li>
             ))}
