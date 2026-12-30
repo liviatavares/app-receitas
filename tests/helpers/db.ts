@@ -30,7 +30,13 @@ const ETIQUETAS: { name: string; kind: "meal" | "style" }[] = [
   { name: "café da manhã", kind: "meal" }, { name: "almoço", kind: "meal" },
   { name: "janta", kind: "meal" }, { name: "lanche", kind: "meal" },
   { name: "saudável", kind: "style" }, { name: "rápida", kind: "style" },
-  { name: "comfort", kind: "style" },
+  { name: "comfort", kind: "style" }, { name: "sobremesa", kind: "meal" },
+];
+// As seções semeadas pela 0019. Mesmo motivo das etiquetas: `reset()` não pode derivá-las de uma
+// tabela que os testes mutam, e sem esta lista um teste que apague uma seção a tiraria do banco
+// para sempre — todos os seguintes rodariam sem geladeira.
+const SECOES: { nome: string; ordem: number }[] = [
+  { nome: "geladeira", ordem: 1 }, { nome: "armário", ordem: 2 },
 ];
 
 // Lista no formato do filtro `in` do PostgREST, com aspas (nomes têm hífen e acento).
@@ -40,7 +46,7 @@ const emLista = (xs: string[]) => `(${xs.map((x) => `"${x}"`).join(",")})`;
  * Devolve o banco ao estado conhecido: apaga todos os dados de uso (receitas,
  * despensa, no_list, fila, aliases, ingredientes e etiquetas fora do seed) e
  * ressincroniza o seed: exatamente os 9 básicos em `ingredients` e
- * `assumed_basics`, exatamente as 7 etiquetas em `tags`.
+ * `assumed_basics`, exatamente as 8 etiquetas em `tags` e as 2 seções em `secoes`.
  */
 export async function reset(db: SupabaseClient): Promise<void> {
   // Apagar receita leva junto recipe_ingredients e recipe_tags (on delete cascade).
@@ -79,6 +85,20 @@ export async function reset(db: SupabaseClient): Promise<void> {
     "limpar tags",
   );
   check(await db.from("tags").upsert(ETIQUETAS, { onConflict: "name" }), "restaurar tags");
+
+  // Seções = exatamente as 2, e nenhum ingrediente sobrevivente guardando seção de outro teste.
+  // A ordem importa: zerar `secao_id` ANTES de apagar seção fora do seed evitaria o cascade, mas
+  // `on delete set null` já cuida disso; o que não pode é um básico levar a seção para o teste
+  // seguinte, porque básico não é apagado no reset.
+  check(
+    await db.from("secoes").delete().not("nome", "in", emLista(SECOES.map((s) => s.nome))),
+    "limpar secoes",
+  );
+  check(await db.from("secoes").upsert(SECOES, { onConflict: "nome" }), "restaurar secoes");
+  check(
+    await db.from("ingredients").update({ secao_id: null }).not("secao_id", "is", null),
+    "limpar secao_id",
+  );
 }
 
 /**
