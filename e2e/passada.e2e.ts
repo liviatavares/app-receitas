@@ -399,9 +399,15 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   await expect(precisam.getByText("vm.tiktok.com/ZMabcdef")).toBeVisible();
   await expect(precisam.getByRole("link", { name: "https://vm.tiktok.com/ZMabcdef/" })).toHaveCount(0);
 
-  // E ela batiza dali mesmo: o nome entra no lugar do endereço.
-  await precisam.getByLabel("Dar um nome à receita de vm.tiktok.com/ZMabcdef").fill("Brigadeiro de colher");
-  await precisam.getByRole("button", { name: "OK" }).first().click();
+  // E ela batiza dali mesmo: o nome entra no lugar do endereço — e ela continua ONDE ESTAVA. Batizar
+  // é o fluxo de quem tem várias receitas sem nome: voltar para a home crua desmarca o filtro e joga
+  // a rolagem no topo a cada nome dado.
+  await page.goto("/?etq=janta");
+  const comFiltro = page.locator("section").filter({ has: page.getByRole("heading", { name: /precisam de você/i }) });
+  await comFiltro.getByLabel("Dar um nome à receita de vm.tiktok.com/ZMabcdef").fill("Brigadeiro de colher");
+  await comFiltro.getByRole("button", { name: "OK" }).first().click();
+  await expect(page).toHaveURL(/etq=janta/);
+  await page.goto("/");
   const precisamDepois = page.locator("section").filter({ has: page.getByRole("heading", { name: /precisam de você/i }) });
   await expect(precisamDepois.getByRole("link", { name: "Brigadeiro de colher" })).toBeVisible();
   await expect(precisamDepois.getByText("vm.tiktok.com/ZMabcdef")).toHaveCount(0);

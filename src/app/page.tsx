@@ -19,13 +19,31 @@ type Params = { etq?: string | string[]; q?: string; aviso?: string };
  */
 async function batizar(formData: FormData) {
   "use server";
+  // Para ONDE ela volta. Batizar é o fluxo de quem tem várias receitas sem nome, e voltar para a
+  // home crua desmarcava o filtro e jogava a rolagem no topo a cada nome dado — uma vez por receita.
+  // O `redirect` em si fica: sem ele, um F5 depois de um POST pré-hidratação reenviaria o nome.
+  //
+  // A query é remontada SÓ com os parâmetros que a home conhece, em vez de reaproveitar o texto que
+  // veio do campo oculto: um destino vindo do cliente, posto cru no `redirect`, é desvio aberto.
+  const veio = new URLSearchParams(String(formData.get("volta") ?? ""));
+  const limpa = new URLSearchParams();
+  for (const etq of veio.getAll("etq")) limpa.append("etq", etq);
+  const q = veio.get("q");
+  if (q) limpa.set("q", q);
+  const volta = (extra?: [string, string]) => {
+    const p = new URLSearchParams(limpa);
+    if (extra) p.set(extra[0], extra[1]);
+    const texto = p.toString();
+    return texto ? `/?${texto}` : "/";
+  };
+
   try {
     await editarReceita(String(formData.get("recipe_id")), { title: String(formData.get("title") ?? "") });
   } catch (e) {
-    redirect(`/?aviso=${encodeURIComponent((e as Error).message)}`);
+    redirect(volta(["aviso", (e as Error).message]));
   }
   revalidatePath("/");
-  redirect("/");
+  redirect(volta());
 }
 
 /**
@@ -37,8 +55,8 @@ async function batizar(formData: FormData) {
  * de nome, e o endereço é apoio para ela saber QUAL receita é — sem ele, dois cartões "Sem título"
  * são indistinguíveis.
  */
-function TituloDoCartao({ recipeId, title, sourceUrl }: {
-  recipeId: string; title: string; sourceUrl: string | undefined;
+function TituloDoCartao({ recipeId, title, sourceUrl, volta }: {
+  recipeId: string; title: string; sourceUrl: string | undefined; volta: string;
 }) {
   const sem = sourceUrl !== undefined && semTitulo({ title, source_url: sourceUrl });
   const endereco = sem ? enderecoCurto(sourceUrl!) : "";
@@ -52,6 +70,7 @@ function TituloDoCartao({ recipeId, title, sourceUrl }: {
           <p className="endereco-receita">{endereco}</p>
           <form action={batizar} className="batizar">
             <input type="hidden" name="recipe_id" value={recipeId} />
+            <input type="hidden" name="volta" value={volta} />
             {/* `aria-label` com o endereço dentro: "dar um nome" sozinho se repetiria em cada
                 cartão sem título, e a leitura de tela não diria qual receita é qual. */}
             <input name="title" required placeholder="dar um nome…"
@@ -98,11 +117,14 @@ function Selo({ linha }: { linha: Linha }) {
   );
 }
 
-function Cartao({ linha, endereco }: { linha: Linha; endereco: string | undefined }) {
+function Cartao({ linha, endereco, volta }: {
+  linha: Linha; endereco: string | undefined; volta: string;
+}) {
   const avisos = avisosDeNomes(linha.no_list_hits);
   return (
     <li className="cartao">
-      <TituloDoCartao recipeId={linha.recipe_id} title={linha.title} sourceUrl={endereco} />
+      <TituloDoCartao recipeId={linha.recipe_id} title={linha.title} sourceUrl={endereco}
+        volta={volta} />
       {linha.status === "incomplete" && <p className="apoio">receita incompleta</p>}
       {linha.tags.length > 0 && <p className="apoio">{linha.tags.join(", ")}</p>}
       {avisos.length > 0 && (
@@ -122,14 +144,14 @@ function Cartao({ linha, endereco }: { linha: Linha; endereco: string | undefine
   );
 }
 
-function Grupo({ nome, linhas, enderecos, recolhivel = false }: {
-  nome: string; linhas: Linha[]; enderecos: Map<string, string>; recolhivel?: boolean;
+function Grupo({ nome, linhas, enderecos, volta, recolhivel = false }: {
+  nome: string; linhas: Linha[]; enderecos: Map<string, string>; volta: string; recolhivel?: boolean;
 }) {
   const miolo =
     linhas.length === 0
       ? <p className="vazio">Nada por enquanto. Quando a despensa tiver o que falta, a receita aparece aqui.</p>
       : <ul className="cartoes">{linhas.map((r) => (
-          <Cartao key={r.recipe_id} linha={r} endereco={enderecos.get(r.recipe_id)} />
+          <Cartao key={r.recipe_id} linha={r} endereco={enderecos.get(r.recipe_id)} volta={volta} />
         ))}</ul>;
 
   const titulo = <>{nome} <span className="contagem">{linhas.length}</span></>;
@@ -169,6 +191,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   ]);
   if (dist.error) throw new Error(`recipe_distances: ${dist.error.message}`);
   if (tags.error) throw new Error(`tags: ${tags.error.message}`);
+
+  // A query de onde ela está, para o batizar devolvê-la aqui em vez da home crua.
+  const aqui = new URLSearchParams();
+  for (const etq of etiquetas) aqui.append("etq", etq);
+  if (busca) aqui.set("q", busca);
+  const volta = aqui.toString();
 
   const todas = (dist.data ?? []) as Linha[];
   const g = agruparPorDistancia(filtrar(todas, { etiquetas, buscaNormalizada: buscaNorm }));
@@ -220,9 +248,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
       </form>
 
       <div className="grupos">
-        <Grupo nome="Dá pra fazer agora" linhas={g.agora} enderecos={enderecos} />
-        <Grupo nome="Falta 1 coisa" linhas={g.falta1} enderecos={enderecos} />
-        <Grupo nome="Falta 2 ou mais" linhas={g.falta2mais} enderecos={enderecos} recolhivel />
+        <Grupo nome="Dá pra fazer agora" linhas={g.agora} enderecos={enderecos} volta={volta} />
+        <Grupo nome="Falta 1 coisa" linhas={g.falta1} enderecos={enderecos} volta={volta} />
+        <Grupo nome="Falta 2 ou mais" linhas={g.falta2mais} enderecos={enderecos} volta={volta} recolhivel />
       </div>
 
       {atencao.length > 0 && (
@@ -235,7 +263,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
             {atencao.map((r) => (
               <li key={r.recipe_id} className="cartao">
                 <TituloDoCartao recipeId={r.recipe_id} title={r.title}
-                  sourceUrl={enderecos.get(r.recipe_id)} />
+                  sourceUrl={enderecos.get(r.recipe_id)} volta={volta} />
                 <p className="apoio">{motivo(r)}</p>
               </li>
             ))}
