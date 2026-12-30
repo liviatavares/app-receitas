@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { FALHADA_NA_FILA, JA_RECEITA, NA_FILA, SERVICE, SUPABASE } from "./cenario";
+import { FALHADA_NA_FILA, idDaReceita, JA_RECEITA, NA_FILA, SERVICE, SUPABASE } from "./cenario";
 import { criarVigia } from "./vigia";
 
 /**
@@ -363,10 +363,28 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   await page.goto("/");
   const precisam = page.locator("section").filter({ has: page.getByRole("heading", { name: /precisam de você/i }) });
   await expect(precisam).toBeVisible();
-  await expect(precisam.getByRole("link", { name: "vm.tiktok.com/ZMabcdef/" })).toBeVisible();
+  await expect(precisam.getByRole("link", { name: "https://vm.tiktok.com/ZMabcdef/" })).toBeVisible();
   await precisam.getByRole("link", { name: "Arroz de forno com queijo" }).click();
   await expect(page.getByRole("heading", { name: "Arroz de forno com queijo", level: 1 })).toBeVisible();
   await expect(page.getByRole("link", { name: "Ver vídeo original" })).toBeVisible();
+});
+
+test("receita sem título: a faixa diz Sem título, e salvar o preparo não exige batizar", async ({ page }) => {
+  // Direto pela URL, e não pelo cartão da home: este teste é da TELA DA RECEITA, e amarrá-lo ao
+  // texto do cartão o faria quebrar por motivo alheio.
+  await page.goto(`/receita/${await idDaReceita("https://vm.tiktok.com/ZMabcdef/")}`);
+
+  await expect(page.getByRole("heading", { name: "Sem título", level: 1 })).toBeVisible();
+  // O campo nasce VAZIO: hoje ele nasce com o link dentro, e ela tem de apagar antes de escrever.
+  await expect(page.getByLabel("Título", { exact: true })).toHaveValue("");
+
+  // A armadilha: `editarReceita` recusa título em branco. Salvar o preparo sem batizar tem de
+  // gravar o preparo e deixar o título quieto, em vez de recusar o formulário inteiro.
+  await page.getByLabel("Modo de preparo", { exact: true }).fill("Bater tudo e assar.");
+  await page.getByRole("button", { name: "Salvar a receita" }).click();
+  await expect(page.getByText("O título não pode ficar em branco")).toHaveCount(0);
+  await expect(page.getByLabel("Modo de preparo", { exact: true })).toHaveValue("Bater tudo e assar.");
+  await expect(page.getByRole("heading", { name: "Sem título", level: 1 })).toBeVisible();
 });
 
 test("importar: colar links, repetidos, ignorados e retentar", async ({ page }) => {
