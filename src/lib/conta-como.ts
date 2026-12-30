@@ -146,3 +146,94 @@ export async function candidatosDePar(): Promise<Candidato[]> {
   if (error) throw new Error(`candidatos_de_par: ${error.message}`);
   return (data ?? []) as Candidato[];
 }
+
+/**
+ * A frase que o app diz quando um par é criado — a MESMA nas três telas (ajustes, receita e
+ * compras). Diz os dois sentidos de propósito: a relação resolve nos dois, e sem a segunda metade
+ * ela leria o par pelo lado contrário ao que acabou de fazer.
+ */
+export function mensagemDePar(nome: string, geral: string): string {
+  return (
+    `Agora "${nome}" resolve "${geral}": a receita que pede "${geral}" fica resolvida com ` +
+    `"${nome}", e a que pede "${nome}" fica resolvida se você tiver "${geral}".`
+  );
+}
+
+/**
+ * O que a tela pode oferecer na linha de `ingredientId` quando ela diz "tenho parecido": o que ela
+ * tem em casa (despensa ∪ básicos presumidos), menos o que `ligarPar` recusaria.
+ *
+ * Devolve vazio — e a tela então não desenha controle nenhum — quando o próprio faltante já é lado
+ * geral de alguém: nesse caso NENHUMA escolha passaria, e um seletor cheio de opções mortas é pior
+ * que a ausência dele. Esse caso se resolve em /ajustes, que é onde os pares moram.
+ */
+export async function opcoesDeParecido(ingredientId: string): Promise<string[]> {
+  return (await opcoesDeParecidoEmLote([ingredientId])).get(ingredientId) ?? [];
+}
+
+/**
+ * O mesmo, para a tela inteira de uma vez: as quatro listas que a resposta usa são as MESMAS para
+ * todos os ingredientes, e uma tela de compras com 27 faltantes fazia 27 clientes e 135 consultas
+ * para preencher uns `<select>`. Em lote são quatro, e ela está de pé no mercado.
+ *
+ * Devolve um mapa por id (ids repetidos contam uma vez só). Um id que já é lado geral de alguém vem
+ * com a lista vazia, pelo mesmo motivo de sempre: nenhuma escolha passaria.
+ */
+export async function opcoesDeParecidoEmLote(
+  ingredientIds: string[],
+): Promise<Map<string, string[]>> {
+  const ids = [...new Set(ingredientIds)];
+  const mapa = new Map<string, string[]>();
+  if (ids.length === 0) return mapa;
+
+  const db = getDb();
+  const [pares, despensa, basicos, nomes] = await Promise.all([
+    db.from("conta_como").select("ingredient_id, geral_id"),
+    db.from("pantry").select("ingredient_id"),
+    db.from("assumed_basics").select("ingredient_id"),
+    db.from("ingredients").select("id, canonical_name"),
+  ]);
+  for (const r of [pares, despensa, basicos, nomes]) {
+    if (r.error) throw new Error(`opcoesDeParecido: ${r.error.message}`);
+  }
+
+  const jaEhFilho = new Set((pares.data ?? []).map((f) => f.ingredient_id as string));
+  const jaEhGeral = new Set((pares.data ?? []).map((f) => f.geral_id as string));
+  const nomeDe = new Map((nomes.data ?? []).map((i) => [i.id as string, i.canonical_name as string]));
+  const emCasa = [...new Set([
+    ...(despensa.data ?? []).map((p) => p.ingredient_id as string),
+    ...(basicos.data ?? []).map((b) => b.ingredient_id as string),
+  ])];
+
+  for (const id of ids) {
+    mapa.set(
+      id,
+      jaEhGeral.has(id)
+        ? []
+        : emCasa
+            .filter((outro) => outro !== id && !jaEhFilho.has(outro))
+            .map((outro) => nomeDe.get(outro))
+            .filter((n): n is string => n !== undefined)
+            .sort((a, b) => a.localeCompare(b, "pt-BR")),
+    );
+  }
+  return mapa;
+}
+
+/**
+ * O par feito da LINHA DO FALTANTE — na receita ou na tela de compras. Devolve a frase que a tela
+ * mostra.
+ *
+ * Direção pede → tem: `ingredientId` é o que a receita pede, `geral` é o nome do que ela tem. É o
+ * inverso do formulário de /ajustes, e de propósito: a chave de `conta_como` é o lado esquerdo,
+ * então pôr ali o que ela tem faria o segundo "tenho ovo" substituir o par do primeiro em silêncio.
+ *
+ * Vive aqui, e não na action de uma das duas telas, porque as duas fazem exatamente isto.
+ */
+export async function dizerQueResolve(ingredientId: string, geral: string): Promise<string> {
+  const { data, error } = await getDb()
+    .from("ingredients").select("canonical_name").eq("id", ingredientId).single();
+  if (error) throw new Error(`dizerQueResolve: ${error.message}`);
+  const geralNome = await ligarPar(ingredientId, geral);
+  return mensagemDePar((data as { canonical_name: string }).canonical_name, geralNome);
+}

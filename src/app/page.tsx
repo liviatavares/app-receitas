@@ -27,7 +27,12 @@ function motivo(r: Linha): string {
  */
 function Selo({ linha }: { linha: Linha }) {
   if (linha.missing_count === 0) {
-    return <p className="selo pronta"><Icone nome="confirma" /> Você tem tudo</p>;
+    /* Com um obrigatório na no-list, "Você tem tudo" seco mentiria: ela não TEM bacon, ela só não
+       vai usá-lo. A frase diz o que é verdade — tudo que ela usa está em casa — e assim a home
+       para de se contradizer com a lista de compras, que ignora a no-list pela mesma regra.
+       O "contém bacon" acima não resolve isto: ele aparece igual quando ela tem o bacon. */
+    const queUsa = linha.nolist_names.length > 0 ? " que usa" : "";
+    return <p className="selo pronta"><Icone nome="confirma" /> Você tem tudo{queUsa}</p>;
   }
   const classe = linha.missing_count === 1 ? "falta" : "falta2";
   return (

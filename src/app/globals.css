@@ -46,6 +46,7 @@
 [data-pagina="despensa"] { --pagina: var(--pagina-despensa); }
 [data-pagina="importar"] { --pagina: var(--pagina-importar); }
 [data-pagina="ajustes"] { --pagina: var(--pagina-ajustes); }
+[data-pagina="compras"] { --pagina: var(--pagina-compras); }
 
 html {
   color-scheme: light;
@@ -176,6 +177,34 @@ nav a[aria-current="page"] {
   background: var(--pagina);
   color: var(--pagina-sobre);
   font-weight: 600;
+}
+
+/* Cinco abas num celular de 320 px: o rotulo encolhe para que nenhuma delas saia pela direita.
+   O que vaza da borda nao volta com rolagem nenhuma — o `overflow-x: hidden` do body o corta —,
+   e uma aba invisivel e uma tela que a pessoa nao sabe que existe. */
+@media (max-width: 420px) {
+  nav {
+    gap: var(--espaco-4);
+    padding-left: var(--espaco-4);
+    padding-right: var(--espaco-4);
+  }
+
+  nav ul {
+    gap: 2px;
+  }
+
+  nav a {
+    padding: var(--espaco-4) 2px;
+  }
+}
+
+/* Abaixo de 350 px o aperto acima ainda nao basta: so o rotulo menor faz as cinco caberem.
+   Vale para o celular de 320; do de 390 para cima a escala do guia fica intacta. */
+@media (max-width: 360px) {
+  nav a {
+    font: 500 0.625rem/0.875rem var(--fonte-texto-familia);
+    letter-spacing: -0.01em;
+  }
 }
 
 .botao-tema {
@@ -745,6 +774,35 @@ li > form + form {
 .grupo > h2,
 .grupo summary h2 {
   margin: 0 0 var(--espaco-12);
+}
+
+/* A despensa separada por onde a coisa fica guardada. O bloco da secao nao ganha fundo proprio:
+   ele ja vive dentro de `.grupo`, e dois fundos empilhados viram caixa dentro de caixa. O que
+   separa um grupo do outro e o espaco e o titulo. */
+.secao + .secao {
+  margin-top: var(--espaco-16);
+}
+
+.secao > h3 {
+  margin: 0 0 var(--espaco-8);
+  font: var(--texto-rotulo);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--texto-secundario);
+}
+
+/* "Tenho parecido" e o seletor de secao sao os dois controles que a linha do faltante carrega.
+   Nenhum deles ganha destaque: o botao da linha e "comprei", e dois botoes do mesmo peso fariam
+   ela parar para escolher qual e qual no meio do mercado. */
+.tenho-parecido select,
+.tenho-parecido button {
+  font: var(--texto-rotulo);
+}
+
+/* O seletor de secao e mais estreito que o campo de quantidade: e uma escolha entre duas ou tres
+   coisas, nao um texto livre. */
+.guardar-em select {
+  min-width: 0;
 }
 
 .contagem {

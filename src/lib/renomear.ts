@@ -23,6 +23,12 @@ export type Descartado = {
    * usa `tipo` como discriminante: dois `tipo` lado a lado seria armadilha de leitura.
    */
   geral: string | null;
+  /**
+   * O `nome` da seção que o antigo tinha e que se perdeu na fusão — só quando o sobrevivente já
+   * estava em OUTRA. Categorizar é trabalho dela, um ingrediente de cada vez; dizer onde aquilo
+   * ficava é o que torna recategorizar possível.
+   */
+  secao: string | null;
 };
 
 /**
@@ -204,6 +210,9 @@ export function mensagemDeRenomear(r: ResultadoRenomear): string {
   // Por último na lista: é a perda mais abstrata das quatro, e a que ela mais facilmente refaz
   // (um clique em Ajustes). Dizer QUAL era o lado geral é o que torna refazer possível.
   if (d.geral !== null) perdas.push(`que o nome antigo resolvia "${d.geral}"`);
+  // Por último: refazer um par é um clique em Ajustes, recategorizar é um clique na despensa. A
+  // lista vai da perda mais cara de refazer para a mais barata.
+  if (d.secao !== null) perdas.push(`que o nome antigo ficava em "${d.secao}"`);
 
   if (perdas.length === 0) return `Juntei com "${r.nome}". Nada se perdeu.`;
   return `Juntei com "${r.nome}". Descartei: ${perdas.join("; ")}.`;

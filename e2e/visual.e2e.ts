@@ -58,8 +58,8 @@ test("no celular a barra fica embaixo e não cobre a última linha", async ({ pa
   // Embaixo, ao alcance do polegar.
   expect(caixa.y + caixa.height).toBeGreaterThanOrEqual(638);
 
-  // As quatro abas cabem em 320 px, cada uma com pelo menos 40 px de alvo.
-  for (const nome of ["Receitas", "Despensa", "Importar", "Ajustes"]) {
+  // As cinco abas cabem em 320 px, cada uma com pelo menos 40 px de alvo.
+  for (const nome of ["Receitas", "Despensa", "Comprar", "Importar", "Ajustes"]) {
     const alvo = (await barra.getByRole("link", { name: nome }).boundingBox())!;
     expect(alvo.height, `alvo de ${nome}`).toBeGreaterThanOrEqual(40);
     expect(alvo.x + alvo.width, `${nome} vazando`).toBeLessThanOrEqual(321);
@@ -161,7 +161,9 @@ test("no computador as linhas da despensa ficam lado a lado, não numa coluna s�
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/despensa");
-  const itens = page.locator("main .item");
+  // Dentro de uma secao: a despensa agora vem separada, e duas linhas de secoes diferentes
+  // ficam uma embaixo da outra por desenho. O que o guia promete e a linha ao lado da linha.
+  const itens = page.locator("main .secao").last().locator(".item");
   expect(await itens.count()).toBeGreaterThan(1);
   const primeira = (await itens.nth(0).boundingBox())!;
   const segunda = (await itens.nth(1).boundingBox())!;
@@ -190,7 +192,11 @@ test("na receita, o ingrediente que falta se distingue do que tem, com ícone e 
   page,
 }) => {
   await page.goto("/");
-  await page.locator(".grupo", { hasText: "Falta 1 coisa" }).locator(".cartao a").first().click();
+  // "Falta 2 ou mais": com a no-list fora da conta, o cenario nao tem mais ninguem faltando 1 so.
+  // O grupo nasce recolhido, entao o caminho da tela e abrir e so depois entrar na receita.
+  const grupo = page.locator(".grupo", { hasText: "Falta 2 ou mais" });
+  await grupo.getByRole("heading", { name: /Falta 2 ou mais/ }).click();
+  await grupo.locator(".cartao a").first().click();
   const falta = page.locator(".ingrediente:has(.selo.falta)").first();
   await expect(falta).toHaveCount(1);
   await expect(falta.locator(".selo svg")).toHaveCount(1);
@@ -266,11 +272,11 @@ test("a 320 px, nenhum rótulo de aba quebra e nenhum título vaza da faixa", as
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto("/");
 
-  // Abas: os quatro rótulos cabem numa linha só, e por isso a barra tem a altura prometida.
+  // Abas: os cinco rótulos cabem numa linha só, e por isso a barra tem a altura prometida.
   const alturas = await page.locator("nav a").evaluateAll((as) =>
     as.map((a) => a.getBoundingClientRect().height),
   );
-  expect(alturas).toHaveLength(4);
+  expect(alturas).toHaveLength(5);
   for (const h of alturas) expect(h).toBeLessThanOrEqual(56);
   expect(Math.max(...alturas) - Math.min(...alturas)).toBeLessThan(2);
 

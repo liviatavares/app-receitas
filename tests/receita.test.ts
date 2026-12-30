@@ -10,7 +10,8 @@ import {
   editarReceita,
   removerIngrediente,
 } from "@/app/receita/[id]/actions";
-import { byTitle, distances, idDaTag, idDe, seedCenario, withDb } from "./helpers/db";
+import { dizerQueResolve } from "@/lib/conta-como";
+import { byTitle, distances, idDaTag, idDe, seedCenario, seedParaPares, withDb } from "./helpers/db";
 import { renomearIngrediente } from "@/lib/renomear";
 
 async function curry() {
@@ -404,5 +405,43 @@ describe("receita: o salvar que não muda nada não carimba", () => {
       expect(data!.manual_edit_at).toBeNull();
       // E o que fica gravado e LF, nunca CRLF: senao `passosDoPreparo` levaria o \r no passo.
       expect(data!.instructions).toBe("Passo um.\nPasso dois.");
+    }));
+});
+
+/**
+ * O par feito de dentro da receita: ela vê "Falta em casa" na linha da gema, sabe que tem ovo, e
+ * diz isso ali mesmo em vez de ir aos Ajustes.
+ *
+ * A direção é pede → tem (o lado esquerdo é o que a RECEITA pede), o inverso do formulário de
+ * /ajustes. É de propósito: a chave de `conta_como` é o lado esquerdo, então pôr ali o que ela tem
+ * faria o segundo "tenho ovo" substituir o par do primeiro em silêncio.
+ */
+describe("dizer da receita que uma coisa resolve a outra", () => {
+  it("o par resolve o faltante e fica gravado para desfazer", () =>
+    withDb(async (db) => {
+      await seedParaPares();
+      await db.from("pantry").insert({ ingredient_id: await idDe("ovo") });
+      await dizerQueResolve(await idDe("gema"), "ovo");
+      const r = byTitle(await distances(), "Pão de alho recheado");
+      expect(r.missing_names).not.toContain("gema");
+      const { data } = await getDb()
+        .from("conta_como")
+        .select("ingredient_id, geral_id")
+        .eq("ingredient_id", await idDe("gema"));
+      expect(data).toHaveLength(1);
+      expect((data as { geral_id: string }[])[0].geral_id).toBe(await idDe("ovo"));
+    }));
+
+  it("o par recusado não grava nada pela metade", () =>
+    withDb(async (db) => {
+      await seedParaPares();
+      await db.from("pantry").insert({ ingredient_id: await idDe("batata inglesa") });
+      await dizerQueResolve(await idDe("batata inglesa"), "batata");
+      await expect(dizerQueResolve(await idDe("batata"), "batata inglesa")).rejects.toThrow(
+        /um degrau só/,
+      );
+      const { count } = await getDb()
+        .from("conta_como").select("*", { count: "exact", head: true });
+      expect(count).toBe(1);
     }));
 });

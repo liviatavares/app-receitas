@@ -16,6 +16,12 @@ export type Linha = {
   outro_tipo_names: string[];
   /** Ingredientes da receita (inclusive opcionais) que estão na no-list. */
   no_list_hits: string[];
+  /**
+   * Obrigatórios que estão na no-list e que ela NÃO tem. Saem de `missing_count` — ela não vai pôr
+   * na receita de todo jeito —, e por isso existem em separado: sem esta lista a tela não
+   * distingue "ela tem" de "está na no-list", porque os dois somem de `missing_names` igual.
+   */
+  nolist_names: string[];
 };
 
 export type Grupos = { agora: Linha[]; falta1: Linha[]; falta2mais: Linha[] };

@@ -5,7 +5,8 @@ import { idDe, withDb } from "./helpers/db";
 const BASICOS = [
   "açúcar", "alho", "azeite", "cebola", "orégano", "pimenta-do-reino", "sal", "vinagre", "óleo",
 ].sort();
-const ETIQUETAS = ["café da manhã", "almoço", "janta", "lanche", "saudável", "rápida", "comfort"].sort();
+const ETIQUETAS = ["café da manhã", "almoço", "janta", "lanche", "saudável", "rápida", "comfort",
+  "sobremesa"].sort();
 
 describe("withDb: contrato de isolamento", () => {
   it("mutações em básicos, aliases e etiquetas não vazam para o próximo teste", async () => {

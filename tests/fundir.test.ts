@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getDb } from "@/lib/supabase/db";
 import { idDe, seedCenario, withDb } from "./helpers/db";
+import { definirSecao, listarSecoes } from "@/lib/secoes";
 import { fundirIngrediente } from "@/lib/renomear";
 
 const existe = async (nome: string) => {
@@ -126,6 +127,53 @@ describe("fundir_ingrediente", () => {
       const { count: n2 } = await db.from("assumed_basics")
         .select("*", { count: "exact", head: true }).eq("ingredient_id", novo);
       expect([n1, n2]).toEqual([0, 0]);
+    }));
+
+  // A seção é trabalho DELA: ela categorizou ingrediente por ingrediente, pela tela. Renomear e
+  // fundir é operação comum neste app, e sem estes três a fusão apagaria essa categorização em
+  // silêncio — o mesmo descarte silencioso que a 0018 consertou para o lado geral.
+  it("só o antigo tem seção: o sobrevivente herda, e nada é relatado", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const geladeira = (await listarSecoes())[0];
+      const velho = await idDe("grão-de-bico");
+      await definirSecao(velho, geladeira.id);
+      await db.from("ingredients").insert({ canonical_name: "grão de bico" });
+      const novo = await idDe("grão de bico");
+      const d = await fundirIngrediente(velho, novo);
+      expect(d.secao).toBeNull();
+      const { data } = await db.from("ingredients").select("secao_id").eq("id", novo).single();
+      expect((data as { secao_id: string | null }).secao_id).toBe(geladeira.id);
+    }));
+
+  it("seções diferentes: fica a do sobrevivente, e a do antigo entra no relatório", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const [geladeira, armario] = await listarSecoes();
+      const velho = await idDe("grão-de-bico");
+      await definirSecao(velho, armario.id);
+      await db.from("ingredients").insert({ canonical_name: "grão de bico" });
+      const novo = await idDe("grão de bico");
+      await definirSecao(novo, geladeira.id);
+      const d = await fundirIngrediente(velho, novo);
+      expect(d.secao).toBe("armário");
+      const { data } = await db.from("ingredients").select("secao_id").eq("id", novo).single();
+      expect((data as { secao_id: string | null }).secao_id).toBe(geladeira.id);
+    }));
+
+  it("a mesma seção nos dois: nada se perde e nada é relatado", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      const geladeira = (await listarSecoes())[0];
+      const velho = await idDe("grão-de-bico");
+      await definirSecao(velho, geladeira.id);
+      await db.from("ingredients").insert({ canonical_name: "grão de bico" });
+      const novo = await idDe("grão de bico");
+      await definirSecao(novo, geladeira.id);
+      const d = await fundirIngrediente(velho, novo);
+      expect(d.secao).toBeNull();
+      const { data } = await db.from("ingredients").select("secao_id").eq("id", novo).single();
+      expect((data as { secao_id: string | null }).secao_id).toBe(geladeira.id);
     }));
 
   it("fundir um ingrediente com ele mesmo é recusado", () =>

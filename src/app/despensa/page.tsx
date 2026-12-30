@@ -4,6 +4,8 @@ import { getDb } from "@/lib/supabase/db";
 import SeletorIngrediente, { type AcoesSeletor } from "@/components/SeletorIngrediente";
 import RenomearIngrediente from "@/components/RenomearIngrediente";
 import { mensagemDeRenomear, renomearIngrediente } from "@/lib/renomear";
+import SelecionarSecao from "@/components/SelecionarSecao";
+import { agruparPorSecao, definirSecao, listarSecoes } from "@/lib/secoes";
 import { adicionarItem, confirmarApelido, criarNovoIngrediente, editarQuantidade, removerItem } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -61,6 +63,21 @@ async function salvarQuantidade(formData: FormData) {
   redirect("/despensa");
 }
 
+// Onde a coisa fica guardada. Revalida /comprar tambem: a tela de compras mostra a secao de cada
+// faltante, e um ingrediente recategorizado aqui muda de lugar la.
+async function salvarSecao(formData: FormData) {
+  "use server";
+  const secao = String(formData.get("secao_id") ?? "");
+  try {
+    await definirSecao(String(formData.get("ingredient_id")), secao === "" ? null : secao);
+  } catch (e) {
+    redirect(`/despensa?aviso=${encodeURIComponent((e as Error).message)}`);
+  }
+  revalidatePath("/despensa");
+  revalidatePath("/comprar");
+  redirect("/despensa");
+}
+
 // O nome do ingrediente e um so: renomear aqui muda tambem em /ajustes e nas receitas da home,
 // entao as tres revalidam. Mandar o resultado pela URL, e nao devolve-lo, e o que permite este
 // formulario ser de servidor: a mensagem sobrevive ao redirect sem estado de cliente nenhum.
@@ -89,20 +106,26 @@ export default async function Despensa({
 }) {
   const { aviso } = await searchParams;
   const db = getDb();
-  const [itens, ingredientes] = await Promise.all([
-    db.from("pantry").select("ingredient_id, quantity, ingredients(canonical_name)"),
+  const [itens, ingredientes, secoes] = await Promise.all([
+    db.from("pantry").select("ingredient_id, quantity, ingredients(canonical_name, secao_id)"),
     db.from("ingredients").select("canonical_name").order("canonical_name"),
+    listarSecoes(),
   ]);
   if (itens.error) throw new Error(`despensa: ${itens.error.message}`);
   if (ingredientes.error) throw new Error(`ingredientes: ${ingredientes.error.message}`);
 
   const lista = (itens.data ?? [])
-    .map((i) => ({
-      id: i.ingredient_id as string,
-      nome: (i.ingredients as unknown as { canonical_name: string }).canonical_name,
-      anotacao: i.quantity as string | null,
-    }))
+    .map((i) => {
+      const ing = i.ingredients as unknown as { canonical_name: string; secao_id: string | null };
+      return {
+        id: i.ingredient_id as string,
+        nome: ing.canonical_name,
+        anotacao: i.quantity as string | null,
+        secaoId: ing.secao_id,
+      };
+    })
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  const grupos = agruparPorSecao(lista, secoes);
 
   return (
     <main data-pagina="despensa">
@@ -130,33 +153,50 @@ export default async function Despensa({
         {lista.length === 0 ? (
           <p className="vazio">Nada por aqui ainda. Guarde o que tem em casa.</p>
         ) : (
-          <ul className="itens">
-            {lista.map((i) => (
-              <li key={i.id} className="item">
-                {/* A anotacao nao aparece mais ao lado do nome: ela E o valor do campo abaixo.
-                    Mostrar nos dois lugares faria a mesma coisa duas vezes, e a versao so-leitura
-                    ficaria velha enquanto o campo estivesse preenchido com outra coisa. */}
-                <span className="nome-item">{i.nome}</span>
-                <form action={salvarQuantidade}>
-                  <input type="hidden" name="ingredient_id" value={i.id} />
-                  <input
-                    name="quantidade"
-                    defaultValue={i.anotacao ?? ""}
-                    placeholder="quanto tem"
-                    aria-label={`Quantidade de ${i.nome}`}
-                  />
-                  <button type="submit">Salvar</button>
-                </form>
-                <RenomearIngrediente id={i.id} nome={i.nome} acao={renomear} />
-                <form action={remover}>
-                  <input type="hidden" name="ingredient_id" value={i.id} />
-                  <button type="submit" aria-label={`Remover ${i.nome}`}>
-                    Remover
-                  </button>
-                </form>
-              </li>
-            ))}
-          </ul>
+          /* Um bloco por secao, na ordem em que ela anda pela cozinha, com "Sem secao" por ultimo.
+             O total acima fica: e o unico numero que responde "quanto eu tenho em casa". */
+          grupos.map((g) => (
+            <div key={g.secao?.id ?? "sem-secao"} className="secao">
+              <h3>
+                {g.secao?.nome ?? "Sem seção"} <span className="contagem">{g.itens.length}</span>
+              </h3>
+              <ul className="itens">
+                {g.itens.map((i) => (
+                  <li key={i.id} className="item">
+                    {/* A anotacao nao aparece mais ao lado do nome: ela E o valor do campo abaixo.
+                        Mostrar nos dois lugares faria a mesma coisa duas vezes, e a versao
+                        so-leitura ficaria velha enquanto o campo estivesse preenchido com outra
+                        coisa. */}
+                    <span className="nome-item">{i.nome}</span>
+                    <form action={salvarQuantidade}>
+                      <input type="hidden" name="ingredient_id" value={i.id} />
+                      <input
+                        name="quantidade"
+                        defaultValue={i.anotacao ?? ""}
+                        placeholder="quanto tem"
+                        aria-label={`Quantidade de ${i.nome}`}
+                      />
+                      <button type="submit">Salvar</button>
+                    </form>
+                    <SelecionarSecao
+                      ingredientId={i.id}
+                      nome={i.nome}
+                      secaoId={i.secaoId}
+                      secoes={secoes}
+                      acao={salvarSecao}
+                    />
+                    <RenomearIngrediente id={i.id} nome={i.nome} acao={renomear} />
+                    <form action={remover}>
+                      <input type="hidden" name="ingredient_id" value={i.id} />
+                      <button type="submit" aria-label={`Remover ${i.nome}`}>
+                        Remover
+                      </button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
         )}
       </section>
     </main>
