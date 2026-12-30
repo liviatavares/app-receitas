@@ -23,6 +23,10 @@ import { join } from "node:path";
  * baixo: quem é apontado vem antes de quem aponta.
  */
 export const TABELAS = [
+  // `secoes` vem antes de `ingredients` porque `ingredients.secao_id` aponta para ela. A
+  // categorização dela (o que fica na geladeira) viaja dentro das linhas de `ingredients`, mas
+  // sem as seções salvas uma restauração teria ids apontando para nada.
+  "secoes",
   "ingredients",
   "tags",
   "assumed_basics",
