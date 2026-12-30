@@ -2,13 +2,14 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/supabase/db";
 import Icone, { type NomeDeIcone } from "@/components/Icone";
-import { enfileirar, retentar, retentarTodas } from "./actions";
+import { enfileirar, retentar, retentarTodas, tirarDaFila } from "./actions";
+import { criarReceita } from "@/app/receita/[id]/actions";
 import { estadoDoWorker, ligarWorker, desligarWorker } from "@/lib/servico-worker";
 import { contarFila } from "@/lib/fila";
 
 export const dynamic = "force-dynamic";
 
-type Params = { enf?: string; rep?: string; ign?: string | string[]; svc?: string };
+type Params = { enf?: string; rep?: string; ign?: string | string[]; svc?: string; aviso?: string };
 
 // As actions de domínio não conhecem o Next (os testes as importam); redirect e
 // revalidação ficam aqui. O resultado do lote volta pela URL.
@@ -25,6 +26,39 @@ async function tentarDeNovo(formData: FormData) {
   "use server";
   await retentar(String(formData.get("id")));
   revalidatePath("/importar");
+}
+
+async function criarDoZero(formData: FormData) {
+  "use server";
+  let id: string;
+  try {
+    id = await criarReceita({
+      titulo: String(formData.get("titulo") ?? ""),
+      link: String(formData.get("link") ?? ""),
+    });
+  } catch (e) {
+    redirect(`/importar?aviso=${encodeURIComponent((e as Error).message)}`);
+  }
+  revalidatePath("/");
+  revalidatePath("/importar");
+  // Direto para a receita: é lá que ela continua (preparo, ingredientes, etiquetas), e voltar para
+  // Importar deixaria a receita recém-criada invisível — a fila não a mostra, porque não passou
+  // por ela.
+  redirect(`/receita/${id}`);
+}
+
+async function tirar(formData: FormData) {
+  "use server";
+  let url: string;
+  try {
+    url = await tirarDaFila(String(formData.get("id")));
+  } catch (e) {
+    redirect(`/importar?aviso=${encodeURIComponent((e as Error).message)}`);
+  }
+  revalidatePath("/importar");
+  // A url na mensagem: a fila tem dezenas de linhas parecidas, e "saiu da fila" sem dizer qual
+  // deixaria ela conferindo a lista para saber se tirou a certa.
+  redirect(`/importar?aviso=${encodeURIComponent(`${url} saiu da fila.`)}`);
 }
 
 async function tentarTodasDeNovo() {
@@ -67,7 +101,9 @@ const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um :
 
 type Linha = { id: string; url: string; status: string; error: string | null };
 
-function Grupo({ titulo, linhas, comRetentar }: { titulo: string; linhas: Linha[]; comRetentar?: boolean }) {
+function Grupo({ titulo, linhas, comRetentar, comTirar }: {
+  titulo: string; linhas: Linha[]; comRetentar?: boolean; comTirar?: boolean;
+}) {
   if (linhas.length === 0) return null;
   return (
     <section>
@@ -77,12 +113,24 @@ function Grupo({ titulo, linhas, comRetentar }: { titulo: string; linhas: Linha[
           <li key={l.id}>
             {l.url}
             {l.error && <div><small>Erro: {l.error}</small></div>}
-            {comRetentar && (
-              <form action={tentarDeNovo}>
-                <input type="hidden" name="id" value={l.id} />
-                <button type="submit">Tentar de novo</button>
-              </form>
-            )}
+            <div className="acoes-item">
+              {comRetentar && (
+                <form action={tentarDeNovo}>
+                  <input type="hidden" name="id" value={l.id} />
+                  <button type="submit"><Icone nome="troca" />Tentar de novo</button>
+                </form>
+              )}
+              {/* `processing` não ganha o botão: o worker está com aquela linha na mão, e tirá-la
+                  faria o processo escrever status numa linha que já não existe. */}
+              {comTirar && (
+                <form action={tirar}>
+                  <input type="hidden" name="id" value={l.id} />
+                  <button type="submit" className="destrutivo" aria-label={`Tirar da fila ${l.url}`}>
+                    <Icone nome="remover" />Tirar da fila
+                  </button>
+                </form>
+              )}
+            </div>
           </li>
         ))}
       </ul>
@@ -113,6 +161,7 @@ export default async function Importar({ searchParams }: { searchParams: Promise
 
   return (
     <main data-pagina="importar">
+      {p.aviso && <p role="status" className="aviso">{p.aviso}</p>}
       <header className="faixa">
         <h1>Importar</h1>
         <p>Cole os links, ligue o worker, e as receitas aparecem na home sozinhas.</p>
@@ -136,6 +185,28 @@ export default async function Importar({ searchParams }: { searchParams: Promise
           placeholder="Cole aqui os links do TikTok e do Instagram, um por linha"
         />
           <button type="submit">Enfileirar</button>
+        </form>
+      </section>
+
+      <section className="painel">
+        <h2>Ou crie uma receita do zero</h2>
+        <p>
+          <small>
+            Para receita que não veio de vídeo — foto de livro, print, papel escrito à mão. Ela
+            nasce só com o título; o resto (preparo, ingredientes, etiquetas) você escreve na tela
+            da receita. O worker não entra nisso.
+          </small>
+        </p>
+        <form action={criarDoZero} className="criar-receita">
+          <label>
+            Título da receita
+            <input name="titulo" type="text" required placeholder="Torta de maçã da vó" />
+          </label>
+          <label>
+            Link (opcional)
+            <input name="link" type="text" placeholder="https://… — deixe em branco se veio de uma foto" />
+          </label>
+          <button type="submit"><Icone nome="salvar" />Criar receita</button>
         </form>
       </section>
 
@@ -240,7 +311,7 @@ export default async function Importar({ searchParams }: { searchParams: Promise
 
       <h2>Fila</h2>
       {fila.length === 0 && <p className="vazio">A fila está vazia.</p>}
-      <Grupo titulo="Pendentes" linhas={pendentes} />
+      <Grupo titulo="Pendentes" linhas={pendentes} comTirar />
       <Grupo titulo="Processando" linhas={de("processing")} />
       {de("failed").length > 1 && (
         // O caminho de volta da pior noite possível: com bloqueio de IP, os 88 links falham na
@@ -251,7 +322,7 @@ export default async function Importar({ searchParams }: { searchParams: Promise
           <button type="submit">Tentar de novo todas as {de("failed").length} que falharam</button>
         </form>
       )}
-      <Grupo titulo="Falharam" linhas={de("failed")} comRetentar />
+      <Grupo titulo="Falharam" linhas={de("failed")} comRetentar comTirar />
     </main>
   );
 }

@@ -200,3 +200,9 @@ export async function semear() {
       error: "yt-dlp: vídeo privado ou removido" },
   ], "return=minimal");
 }
+
+/** Planta um link na fila de importação, no status pedido. Para medidas que mexem na fila. */
+export async function porFila(url: string, status: string, erro?: string) {
+  await rest("POST", "/import_queue", { url, source: "tiktok", status, error: erro ?? null },
+             "return=minimal");
+}

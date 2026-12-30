@@ -4,7 +4,7 @@ import { getDb } from "@/lib/supabase/db";
  * O par que decide se uma receita tem nome. É o mínimo que as telas precisam ler — nenhuma delas
  * recebe a linha inteira de `recipes`.
  */
-export type ReceitaComEndereco = { title: string; source_url: string };
+export type ReceitaComEndereco = { title: string; source_url: string | null };
 
 /**
  * A receita ainda não tem nome: o título gravado É o endereço de onde ela veio.
@@ -14,9 +14,12 @@ export type ReceitaComEndereco = { title: string; source_url: string };
  * (`worker/gravacao.py:171`). A comparação aqui é a MESMA que ele faz em `gravacao.py:84` para
  * saber que pode sobrescrever depois: no dia em que o modelo acertar o título, isto vira `false`
  * sozinho, sem migração nenhuma.
+ *
+ * Receita criada à mão não tem endereço (`null`): ela SEMPRE tem nome, porque o título é o único
+ * campo que o formulário de criar exige.
  */
 export function semTitulo(r: ReceitaComEndereco): boolean {
-  return r.title === r.source_url;
+  return r.source_url !== null && r.title === r.source_url;
 }
 
 /**
@@ -54,9 +57,9 @@ export function tituloParaGravar(digitado: string, r: ReceitaComEndereco): strin
  * decisão de 30/12/2026: `source_url` é coluna crua, a leitura mora neste arquivo, e assim uma
  * mudança de apresentação não custa duas migrações de derruba-e-recria na base de uso.
  */
-export async function enderecosDasReceitas(): Promise<Map<string, string>> {
+export async function enderecosDasReceitas(): Promise<Map<string, string | null>> {
   const { data, error } = await getDb().from("recipes").select("id, source_url");
   if (error) throw new Error(`endereços das receitas: ${error.message}`);
-  return new Map(((data ?? []) as { id: string; source_url: string }[])
+  return new Map(((data ?? []) as { id: string; source_url: string | null }[])
     .map((r) => [r.id, r.source_url]));
 }

@@ -103,7 +103,7 @@ export default async function Comprar({
         <p className="vazio">Nada a comprar: tudo que as suas receitas pedem você tem.</p>
       ) : (
         receitas.map((r) => {
-          const url = enderecos.get(r.recipeId) ?? "";
+          const url = enderecos.get(r.recipeId) ?? null;
           const sem = semTitulo({ title: r.titulo, source_url: url });
           return (
           <section key={r.recipeId} className="grupo">
@@ -115,7 +115,7 @@ export default async function Comprar({
             </h2>
             {/* O endereço embaixo, como apoio e não como link: sem ele, duas seções "Sem título"
                 nesta lista são indistinguíveis — é o anti-objetivo do desenho. */}
-            {sem && <p className="endereco-receita">{enderecoCurto(url)}</p>}
+            {sem && <p className="endereco-receita">{enderecoCurto(url!)}</p>}
             <ul className="itens">
               {r.itens.map((i) => (
                 <li key={i.ingredientId} className="item">

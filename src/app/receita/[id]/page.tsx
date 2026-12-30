@@ -20,6 +20,7 @@ import {
   editarIngrediente,
   editarReceita,
   removerIngrediente,
+  removerReceita,
 } from "./actions";
 
 import { semTitulo, tituloParaGravar, type ReceitaComEndereco } from "@/lib/titulo";
@@ -59,11 +60,11 @@ async function parecido(formData: FormData) {
 export default async function Receita(
   { params, searchParams }: {
     params: Promise<{ id: string }>;
-    searchParams: Promise<{ aviso?: string }>;
+    searchParams: Promise<{ aviso?: string; remover?: string }>;
   },
 ) {
   const { id } = await params;
-  const { aviso } = await searchParams;
+  const { aviso, remover: confirmando } = await searchParams;
   const caminho = `/receita/${id}`;
   const db = getDb();
 
@@ -237,6 +238,20 @@ export default async function Receita(
     // da hidratação. Aqui o preço era perder trabalho dela a cada etiqueta, e o reenvio de um
     // alternar apenas religa o que ela acabou de desligar, à vista dela.
   }
+  async function pedirParaRemover() {
+    "use server";
+    // Não apaga nada: só abre a confirmação, que é uma tela e não um `confirm()` do navegador.
+    redirect(`${caminho}?remover=1`);
+  }
+  async function apagarReceita() {
+    "use server";
+    const nome = await removerReceita(id);
+    revalidatePath("/");
+    revalidatePath("/comprar");
+    revalidatePath("/importar");
+    // Para a home, e não de volta para esta tela: a receita já não existe, e ficar aqui daria 404.
+    redirect(`/?aviso=${encodeURIComponent(`"${nome}" foi removida.`)}`);
+  }
   async function colar(formData: FormData) {
     "use server";
     await colarTranscricao(id, String(formData.get("texto") ?? ""));
@@ -270,17 +285,20 @@ export default async function Receita(
               <Icone nome="falta" /> Falta: {linha.missing_names.join(", ")}
             </p>
           ))}
-        {/* Prova de origem de todo campo extraído: fica sempre visível. */}
-        <p>
-          <a
-            className="acao-texto"
-            href={receita.source_url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Ver vídeo original
-          </a>
-        </p>
+        {/* Prova de origem de todo campo extraído: fica sempre visível — quando existe. Receita
+            criada à mão veio de uma foto, e um link para lugar nenhum não é prova de nada. */}
+        {receita.source_url && (
+          <p>
+            <a
+              className="acao-texto"
+              href={receita.source_url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Ver vídeo original
+            </a>
+          </p>
+        )}
       </header>
       {aviso && (
         <p role="status" className="aviso">
@@ -290,7 +308,9 @@ export default async function Receita(
 
       {receita.status === "incomplete" && (
         <p role="status" className="selo falta">
-          <Icone nome="falta" /> faltam quantidades — ver vídeo
+          {/* "ver vídeo" só quando há vídeo: a receita criada à mão nasce `incomplete` (não tem
+              ingrediente nenhum ainda) e mandá-la ver um vídeo que não existe seria mentira. */}
+          <Icone nome="falta" /> faltam quantidades{receita.source_url ? " — ver vídeo" : ""}
         </p>
       )}
       {receita.status === "pending" && (
@@ -511,6 +531,38 @@ export default async function Receita(
           <textarea name="texto" rows={6} required aria-label="Transcrição" />
           <button type="submit">Enviar transcrição</button>
         </form>
+      </section>
+
+      <section>
+        <h2>Remover receita</h2>
+        {/* Confirmação em dois passos, pela query e não por `confirm()` do navegador: a tela
+            inteira é renderizada no servidor, e este é o único jeito de ela LER o que vai perder
+            antes de concordar. O primeiro botão não apaga nada — só pede a tela de confirmação. */}
+        {confirmando ? (
+          <>
+            <p>
+              Remover <strong>{semTitulo(comEndereco) ? "esta receita sem título" : receita.title}</strong>{" "}
+              apaga também os ingredientes e as etiquetas dela, e não dá para desfazer.
+              {receita.source_url && " O link volta a poder ser colado em Importar."}
+            </p>
+            <div className="acoes-item">
+              <form action={apagarReceita}>
+                <button type="submit" className="destrutivo">
+                  <Icone nome="remover" />Sim, remover
+                </button>
+              </form>
+              <Link className="acao-texto" href={caminho}>Não, deixa como está</Link>
+            </div>
+          </>
+        ) : (
+          <form action={pedirParaRemover}>
+            {/* Botão, e não link: é o par do "Sim, remover" que vem a seguir, e um link aqui
+                sairia com cara e leitura de navegação em vez de ação. */}
+            <button type="submit" className="destrutivo">
+              <Icone nome="remover" />Remover receita
+            </button>
+          </form>
+        )}
       </section>
         </div>
       </div>

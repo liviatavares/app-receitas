@@ -11,9 +11,11 @@ import {
   Plus,
   Power,
   Refrigerator,
+  Save,
   Search,
   ShoppingBasket,
   SlidersHorizontal,
+  Trash2,
   Sun,
   TriangleAlert,
   X,
@@ -50,6 +52,8 @@ const MAPA = {
   desligado: Power,
   voltar: ArrowLeft,
   mais: Plus,
+  salvar: Save,
+  remover: Trash2,
 } as const;
 
 export type NomeDeIcone = keyof typeof MAPA;

@@ -9,6 +9,8 @@
  *
  * Vive em `components/` porque três telas o usam — despensa, ajustes e a própria receita.
  */
+import Icone from "@/components/Icone";
+
 export default function RenomearIngrediente({
   id,
   nome,
@@ -22,7 +24,9 @@ export default function RenomearIngrediente({
     <form action={acao}>
       <input type="hidden" name="ingredient_id" value={id} />
       <input name="nome" defaultValue={nome} aria-label={`Novo nome de ${nome}`} />
-      <button type="submit">Renomear</button>
+      {/* Ícone junto do rótulo: a linha tem três botões parecidos, e a forma separa um do outro
+          antes da leitura. O rótulo FICA — ícone sozinho não nomeia nada. */}
+      <button type="submit"><Icone nome="lapis" />Renomear</button>
     </form>
   );
 }
