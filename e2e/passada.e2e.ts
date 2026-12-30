@@ -86,6 +86,8 @@ test("home: as três faixas, busca e filtro por etiqueta", async ({ page }) => {
   await expect(page.getByRole("link", { name: /Macarrão ao alho/ })).toBeVisible();
 
   await page.goto("/");
+  // A etiqueta nova do catálogo: ela pediu "sobremesa" junto com as seções.
+  await expect(page.getByRole("checkbox", { name: "sobremesa" })).toBeVisible();
   await page.getByRole("checkbox", { name: "café da manhã" }).check();
   await page.getByRole("button", { name: /filtrar|aplicar|buscar/i }).first().click();
   await expect(page.getByRole("link", { name: /Omelete de queijo/ })).toBeVisible();
@@ -477,11 +479,118 @@ test("importar: worker rodado à mão não deixa a tela se contradizer", async (
   }
 });
 
-test("nav liga as quatro telas", async ({ page }) => {
+
+/**
+ * A compra: as seções da despensa, a tela que diz o que comprar, e o par feito da linha do
+ * faltante. Tudo isto nasceu do mesmo pedido dela, em 29/12/2026 — o porquê é a compra, e é por
+ * isso que a seção mora no ingrediente e não na linha da despensa.
+ */
+test("despensa: separada por seção, e dá para tirar e repor a seção", async ({ page }) => {
+  vigiar(page);
+  await page.goto("/despensa");
+
+  // O titulo da secao traz o nome como ela o cadastrou, em minuscula, mais a propria contagem.
+  await expect(page.getByRole("heading", { name: /^geladeira \d+$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Sem seção \d+$/ })).toBeVisible();
+  // O total continua: é o único número que responde "quanto eu tenho em casa".
+  await expect(page.getByRole("heading", { name: /Em casa agora/ })).toBeVisible();
+
+  const seletor = page.getByLabel("Seção de ovo");
+  await expect(seletor).toHaveValue(/.+/);
+  const geladeira = await seletor.inputValue();
+
+  // Tirar a seção: a opção vazia grava `null`, e o ovo cai em "Sem seção".
+  await seletor.selectOption("");
+  await page.getByRole("listitem").filter({ hasText: "ovo" }).first()
+    .getByRole("button", { name: "Guardar" }).click();
+  await expect(page.getByLabel("Seção de ovo")).toHaveValue("");
+
+  // E repor, que é o caminho que ela usa de verdade.
+  await page.getByLabel("Seção de ovo").selectOption(geladeira);
+  await page.getByRole("listitem").filter({ hasText: "ovo" }).first()
+    .getByRole("button", { name: "Guardar" }).click();
+  await expect(page.getByLabel("Seção de ovo")).toHaveValue(geladeira);
+});
+
+test("comprar: a ordem, o comprei, e guardar em uma seção", async ({ page }) => {
+  vigiar(page);
+  await page.goto("/comprar");
+
+  // A primeira receita da tela é a que falta menos: a ordem vem do banco, não da tela.
+  const titulos = await page.getByRole("heading", { level: 2 }).allInnerTexts();
+  expect(titulos.length).toBeGreaterThan(0);
+  const faltas = titulos.map((t) => Number(t.match(/falta[m]? (\d+)/)?.[1] ?? 0));
+  expect([...faltas]).toEqual([...faltas].sort((a, b) => a - b));
+
+  // Categorizar no meio da compra: quem não tem seção mostra o seletor ali mesmo.
+  await page.getByLabel("Seção de curry em pó").selectOption({ label: "armário" });
+  await page.getByRole("listitem").filter({ hasText: "curry em pó" }).first()
+    .getByRole("button", { name: "Guardar" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "curry em pó" }).first())
+    .toContainText("armário");
+
+  // "Comprei" põe na despensa e tira da lista.
+  await page.getByRole("button", { name: "Comprei curry em pó" }).click();
+  await expect(page.getByRole("button", { name: "Comprei curry em pó" })).toHaveCount(0);
+  await page.goto("/despensa");
+  await expect(page.getByText("curry em pó", { exact: false }).first()).toBeVisible();
+
+  // Desfaz, para a passada seguinte achar o cenário como o encontrou.
+  const ings = await (await fetch(
+    `${SUPABASE}/rest/v1/ingredients?select=id&canonical_name=eq.${encodeURIComponent("curry em pó")}`,
+    { headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` } },
+  )).json();
+  await fetch(`${SUPABASE}/rest/v1/pantry?ingredient_id=eq.${ings[0].id}`, {
+    method: "DELETE",
+    headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` },
+  });
+});
+
+test("receita: a linha do faltante aceita 'tenho parecido', e a da no-list se explica", async ({ page }) => {
+  vigiar(page);
+  await page.goto("/");
+  // "Falta 2 ou mais" nasce recolhido: o caminho da tela e abrir o grupo e so depois entrar.
+  await page.getByRole("heading", { name: /Falta 2 ou mais/ }).click();
+  await page.getByRole("link", { name: /Salada de grão-de-bico/ }).click();
+  // Em modo de desenvolvimento esta e a primeira visita a /receita/[id] da passada, e compilar a
+  // rota leva mais do que os 5 s de uma asserção: espera a navegacao em vez de esperar o texto.
+  await page.waitForURL(/\/receita\//);
+
+  // A linha da receita nao traz o nome como texto: desde o "tudo editavel" ele mora no campo. O
+  // rotulo do campo e o unico jeito honesto de achar a linha de um ingrediente aqui.
+  const linha = page.locator("li.ingrediente")
+    .filter({ has: page.getByLabel("Texto de grão-de-bico") });
+  await expect(linha).toContainText("Falta em casa");
+  await page.getByLabel("O que resolve grão-de-bico").selectOption("arroz");
+  await linha.getByRole("button", { name: "Tenho parecido" }).click();
+
+  await expect(page.getByRole("status")).toContainText('Agora "grão-de-bico" resolve "arroz"');
+  await expect(page.locator("li.ingrediente")
+    .filter({ has: page.getByLabel("Texto de grão-de-bico") }))
+    .toContainText("Você tem arroz no lugar");
+
+  // O par aparece em Ajustes para ela desfazer — é lá que os pares moram.
+  await page.goto("/ajustes");
+  await expect(page.getByRole("button", { name: /Desfazer grão-de-bico/ })).toBeVisible();
+  await page.getByRole("button", { name: /Desfazer grão-de-bico/ }).click();
+  await expect(page.getByRole("button", { name: /Desfazer grão-de-bico/ })).toHaveCount(0);
+
+  // A no-list: `bacon` está nela e ela não tem. Não conta como faltante, e a linha diz por quê —
+  // sem o selo, um ingrediente sem marca nenhuma pareceria esquecido pelo app.
+  await page.goto("/");
+  await page.getByRole("link", { name: /Carbonara de bacon/ }).click();
+  await page.waitForURL(/\/receita\//);
+  await expect(page.locator("li.ingrediente").filter({ has: page.getByLabel("Texto de bacon") }))
+    .toContainText("Você não usa isso");
+  await expect(page.locator(".selo.falta").first()).toHaveCount(0);
+});
+
+test("nav liga as cinco telas", async ({ page }) => {
   vigiar(page);
   await page.goto("/");
   for (const [nome, url] of [
     ["Despensa", /\/despensa$/],
+    ["Comprar", /\/comprar$/],
     ["Importar", /\/importar$/],
     ["Ajustes", /\/ajustes$/],
     ["Receitas", /\/$/],

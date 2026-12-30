@@ -10,7 +10,7 @@ import {
   editarReceita,
   removerIngrediente,
 } from "@/app/receita/[id]/actions";
-import { dizerQueResolve } from "@/app/receita/[id]/actions";
+import { dizerQueResolve } from "@/lib/conta-como";
 import { byTitle, distances, idDaTag, idDe, seedCenario, seedParaPares, withDb } from "./helpers/db";
 import { renomearIngrediente } from "@/lib/renomear";
 

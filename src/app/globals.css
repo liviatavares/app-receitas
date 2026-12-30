@@ -179,6 +179,34 @@ nav a[aria-current="page"] {
   font-weight: 600;
 }
 
+/* Cinco abas num celular de 320 px: o rotulo encolhe para que nenhuma delas saia pela direita.
+   O que vaza da borda nao volta com rolagem nenhuma — o `overflow-x: hidden` do body o corta —,
+   e uma aba invisivel e uma tela que a pessoa nao sabe que existe. */
+@media (max-width: 420px) {
+  nav {
+    gap: var(--espaco-4);
+    padding-left: var(--espaco-4);
+    padding-right: var(--espaco-4);
+  }
+
+  nav ul {
+    gap: 2px;
+  }
+
+  nav a {
+    padding: var(--espaco-4) 2px;
+  }
+}
+
+/* Abaixo de 350 px o aperto acima ainda nao basta: so o rotulo menor faz as cinco caberem.
+   Vale para o celular de 320; do de 390 para cima a escala do guia fica intacta. */
+@media (max-width: 360px) {
+  nav a {
+    font: 500 0.625rem/0.875rem var(--fonte-texto-familia);
+    letter-spacing: -0.01em;
+  }
+}
+
 .botao-tema {
   display: grid;
   place-items: center;

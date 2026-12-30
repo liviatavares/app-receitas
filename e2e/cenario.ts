@@ -147,6 +147,16 @@ export async function semear() {
     [{ ingredient_id: ing["queijo parmesão"], geral_id: ing["queijo"] }],
     "return=minimal,resolution=merge-duplicates");
 
+  // Uma seção semeada, para a despensa ter um grupo além de "Sem seção" e a tela de compras ter uma
+  // etiqueta de seção para mostrar. Quem categoriza é ela, pela tela — aqui é só o ponto de partida.
+  const secoes: Record<string, string> = {};
+  for (const r of await rest("GET", "/secoes?select=id,nome", undefined, "")) secoes[r.nome] = r.id;
+  // Zera o que a passada anterior guardou: a tela de compras so oferece o seletor para quem esta
+  // sem secao, entao uma secao esquecida de ontem faz o teste de hoje nao achar o controle.
+  await rest("PATCH", "/ingredients?secao_id=not.is.null", { secao_id: null }, "return=minimal");
+  await rest("PATCH", `/ingredients?id=eq.${ing["ovo"]}`, { secao_id: secoes["geladeira"] },
+    "return=minimal");
+
   const naFila = [NA_FILA, "https://tiktok.com/@cozinha/video/666", FALHADA_NA_FILA]
     .map((u) => `"${u}"`).join(",");
   await rest("DELETE", `/import_queue?url=in.(${naFila})`, undefined, "return=minimal");

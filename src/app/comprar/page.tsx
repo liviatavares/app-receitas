@@ -5,9 +5,9 @@ import Icone from "@/components/Icone";
 import SelecionarSecao from "@/components/SelecionarSecao";
 import TenhoParecido from "@/components/TenhoParecido";
 import { listaDeCompras, totalDeCoisas } from "@/lib/compras";
-import { opcoesDeParecido } from "@/lib/conta-como";
+import { dizerQueResolve, opcoesDeParecido } from "@/lib/conta-como";
 import { listarSecoes } from "@/lib/secoes";
-import { dizerQueResolve, guardarIngredienteEm, marcarComprado } from "./actions";
+import { guardarIngredienteEm, marcarComprado } from "./actions";
 
 export const dynamic = "force-dynamic";
 
