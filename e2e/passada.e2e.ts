@@ -309,12 +309,12 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   const passo2 = "Espera esfriar antes de cortar.";
   const marca = `${passo1}\n${passo2}`;
   const preparo = page.getByLabel("Modo de preparo", { exact: true });
-  const porcoes = page.getByLabel("Porções", { exact: true });
   await preparo.fill(marca);
-  await porcoes.fill("4");
   // E conferir que pegou, antes de enviar: o formulario so vale o que esta no DOM no submit.
   await expect(preparo).toHaveValue(marca);
-  await expect(porcoes).toHaveValue("4");
+  // "Porções" saiu do formulário: era uma caixa sem rótulo visível, acima do botão de salvar, que
+  // não aparecia em tela nenhuma depois de preenchida (30/12/2026).
+  await expect(page.getByLabel("Porções", { exact: true })).toHaveCount(0);
   // A receita nasce `incomplete` (tem ingredientes e nao tem preparo), entao o selo esta na tela.
   await expect(page.getByText("faltam quantidades")).toBeVisible();
   await page.getByRole("button", { name: "Salvar a receita" }).click();
@@ -325,8 +325,11 @@ test("receita: etiqueta, correção manual e transcrição colada", async ({ pag
   await expect(page.getByText("faltam quantidades")).toHaveCount(0);
   await page.reload();
   await expect(page.getByLabel("Modo de preparo", { exact: true })).toHaveValue(marca);
-  await expect(page.getByLabel("Porções", { exact: true })).toHaveValue("4");
   await expect(page.getByLabel("Título", { exact: true })).toHaveValue("Arroz de forno com queijo");
+  // E os dois que ficaram têm rótulo VISÍVEL, não só para o leitor de tela: era a falta deles que
+  // fazia o formulário parecer três caixas sem explicação.
+  await expect(page.locator('form label[for="titulo-da-receita"]')).toBeVisible();
+  await expect(page.locator('form label[for="modo-de-preparo"]')).toBeVisible();
   // E o que ela le na cozinha: uma linha por passo virou um item numerado por passo. O textarea
   // acima ja provou que o TEXTO voltou; isto prova que a TELA o quebrou.
   const modoDePreparo = page.locator("section").filter({

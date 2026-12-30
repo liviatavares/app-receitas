@@ -97,6 +97,14 @@ const INGREDIENTES = ["frango", "arroz", "leite de coco", "curry em pó", "tomat
                       // deste arquivo em toda passada seguinte.
                       "queijo mussarela"];
 
+// As oito do catálogo: as sete da 0001 e `sobremesa`, que a 0019 acrescentou a pedido dela.
+const ETIQUETAS = [
+  { name: "café da manhã", kind: "meal" }, { name: "almoço", kind: "meal" },
+  { name: "janta", kind: "meal" }, { name: "lanche", kind: "meal" },
+  { name: "saudável", kind: "style" }, { name: "rápida", kind: "style" },
+  { name: "comfort", kind: "style" }, { name: "sobremesa", kind: "meal" },
+];
+
 export async function semear() {
   if (!SERVICE) throw new Error("SUPABASE_SERVICE_ROLE_KEY ausente: rode `npm run test:env`.");
 
@@ -116,6 +124,12 @@ export async function semear() {
   const ing: Record<string, string> = {};
   for (const r of await rest("GET", "/ingredients?select=id,canonical_name", undefined, ""))
     ing[r.canonical_name] = r.id;
+  // As etiquetas do catálogo, garantidas como os ingredientes acima: a 0019 as semeia, mas uma
+  // rodada do Vitest antes desta pode deixar o banco sem elas (vi `sobremesa` sumir assim em
+  // 30/12/2026, e o teste da home quebrar sem nada a ver com a mudança em revisão). Semear aqui
+  // tira a passada do navegador da dependência da ordem em que as suítes rodam.
+  await rest("POST", "/tags?on_conflict=name", ETIQUETAS,
+    "return=minimal,resolution=ignore-duplicates");
   const tag: Record<string, string> = {};
   for (const r of await rest("GET", "/tags?select=id,name", undefined, "")) tag[r.name] = r.id;
 
