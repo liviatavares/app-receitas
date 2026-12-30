@@ -258,6 +258,40 @@ describe("fundir_ingrediente e os pares múltiplos", () => {
       expect(d.geral).toEqual([]);
     }));
 
+  // A CORRENTE: o degrau único vale "por todas as portas que escrevem conta_como", e a fusão é uma
+  // delas. Partindo de um estado válido — ninguém é filho e lado geral ao mesmo tempo — migrar os
+  // pares do antigo podia deixar o sobrevivente nos dois papéis, e a corrente aparecia sem ninguém
+  // dizer: /ajustes exibia o que a tela recusa criar, e a cobertura parava num degrau.
+  it("não deixa o sobrevivente virar degrau do meio, e diz o par que se perdeu", () =>
+    withDb(async () => {
+      await seedCenario();
+      await criar("ovo", "ovo caipira", "gema", "clara");
+      // `clara` resolve `ovo`: o sobrevivente JÁ é lado geral de alguém.
+      await parear("clara", "ovo");
+      await parear("ovo caipira", "gema");
+
+      const d = await fundirIngrediente(await idDe("ovo caipira"), await idDe("ovo"));
+
+      expect(await resolve("ovo")).toEqual([]);
+      expect(await resolvidoPor("ovo")).toEqual(["clara"]);
+      expect(d.geral).toEqual(["gema"]);
+    }));
+
+  it("a corrente espelhada também não passa, e o par perdido diz quem resolvia", () =>
+    withDb(async () => {
+      await seedCenario();
+      await criar("ovo", "ovo caipira", "gema", "clara");
+      // `ovo` resolve `gema`: o sobrevivente JÁ é filho de alguém.
+      await parear("ovo", "gema");
+      await parear("clara", "ovo caipira");
+
+      const d = await fundirIngrediente(await idDe("ovo caipira"), await idDe("ovo"));
+
+      expect(await resolvidoPor("ovo")).toEqual([]);
+      expect(await resolve("ovo")).toEqual(["gema"]);
+      expect(d.filho).toEqual(["clara"]);
+    }));
+
   it("como lado geral, leva todos os filhos do antigo", () =>
     withDb(async () => {
       await seedCenario();

@@ -19,12 +19,20 @@ export type Descartado = {
   basico: boolean;
   /**
    * Os `canonical_name` dos lados gerais que o antigo resolvia e que se perderam na fusão — desde a
-   * 0024 são vários, em ordem alfabética, e `[]` quando nada se perdeu. Só entram aqui os pares que
-   * virariam ciclo: duplicata e auto-referência não perdem relação nenhuma. Chama-se `geral`, e não
-   * `tipo`, porque `ResultadoRenomear` usa `tipo` como discriminante: dois `tipo` lado a lado seria
-   * armadilha de leitura.
+   * 0024 são vários, em ordem alfabética, e `[]` quando nada se perdeu. Entram aqui os pares que
+   * fariam do sobrevivente um degrau do meio (a 0026; o ciclo da 0024 é um caso disto): duplicata e
+   * auto-referência não perdem relação nenhuma. Chama-se `geral`, e não `tipo`, porque
+   * `ResultadoRenomear` usa `tipo` como discriminante: dois `tipo` lado a lado seria armadilha de
+   * leitura.
    */
   geral: string[];
+  /**
+   * O outro lado do mesmo descarte (0026): os `canonical_name` de quem RESOLVIA o nome antigo e cujo
+   * par se perdeu, em ordem alfabética. Array próprio e não junto de `geral` porque a direção é
+   * outra — a frase precisa dizer "que \"clara\" resolvia o nome antigo", e não o contrário, senão
+   * ela refaz o par invertido.
+   */
+  filho: string[];
   /**
    * O `nome` da seção que o antigo tinha e que se perdeu na fusão — só quando o sobrevivente já
    * estava em OUTRA. Categorizar é trabalho dela, um ingrediente de cada vez; dizer onde aquilo
@@ -213,6 +221,10 @@ export function mensagemDeRenomear(r: ResultadoRenomear): string {
   // (um clique em Ajustes). Dizer QUAL era o lado geral é o que torna refazer possível.
   if (d.geral.length > 0) {
     perdas.push(`que o nome antigo resolvia ${enumerar(d.geral.map((g) => `"${g}"`))}`);
+  }
+  if (d.filho.length > 0) {
+    const quem = enumerar(d.filho.map((f) => `"${f}"`));
+    perdas.push(`que ${quem} ${d.filho.length === 1 ? "resolvia" : "resolviam"} o nome antigo`);
   }
   // Por último: refazer um par é um clique em Ajustes, recategorizar é um clique na despensa. A
   // lista vai da perda mais cara de refazer para a mais barata.

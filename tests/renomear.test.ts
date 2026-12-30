@@ -205,7 +205,7 @@ describe("a carne no renomear", () => {
 });
 
 describe("mensagemDeRenomear", () => {
-  const vazio = { receitas: [], anotacao: null, no_list: false, basico: false, geral: [], secao: null };
+  const vazio = { receitas: [], anotacao: null, no_list: false, basico: false, geral: [], filho: [], secao: null };
 
   it("renomeado", () =>
     expect(mensagemDeRenomear({ tipo: "renomeado", nome: "farinha de trigo", apelido: null }))
@@ -225,6 +225,20 @@ describe("mensagemDeRenomear", () => {
       tipo: "fundido", nome: "ovo",
       descartado: { ...vazio, geral: ["clara", "gema"] },
     })).toBe('Juntei com "ovo". Descartei: que o nome antigo resolvia "clara" e "gema".'));
+
+  // O par perdido do outro lado: quem se perdeu resolvia o nome antigo, e não o contrário. Dizer
+  // "o nome antigo resolvia clara" seria mentira de direção, e ela refaria o par ao contrário.
+  it("fundido dizendo o par em que o nome antigo era o lado geral", () =>
+    expect(mensagemDeRenomear({
+      tipo: "fundido", nome: "ovo",
+      descartado: { ...vazio, filho: ["clara"] },
+    })).toBe('Juntei com "ovo". Descartei: que "clara" resolvia o nome antigo.'));
+
+  it("fundido dizendo os dois que resolviam o nome antigo", () =>
+    expect(mensagemDeRenomear({
+      tipo: "fundido", nome: "ovo",
+      descartado: { ...vazio, filho: ["clara", "gema"] },
+    })).toBe('Juntei com "ovo". Descartei: que "clara" e "gema" resolviam o nome antigo.'));
 
   // A seção é a última peça da lista: vem depois do par porque refazer um par é um clique em
   // Ajustes, e recategorizar é um clique na despensa — a ordem vai da perda mais cara para a mais
@@ -262,7 +276,7 @@ describe("mensagemDeRenomear", () => {
     expect(mensagemDeRenomear({
       tipo: "fundido", nome: "azeite",
       descartado: { receitas: [{ titulo: "Falafel", campos: ["raw_text", "quantity"] }],
-        anotacao: "meio pacote", no_list: true, basico: false, geral: [], secao: null },
+        anotacao: "meio pacote", no_list: true, basico: false, geral: [], filho: [], secao: null },
     })).toBe(
       'Juntei com "azeite". Descartei: a anotação da despensa ("meio pacote"); ' +
       'em "Falafel", o texto e a quantidade da linha repetida; a marcação da no-list do nome antigo.'));
