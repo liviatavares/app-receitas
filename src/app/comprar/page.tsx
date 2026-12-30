@@ -78,9 +78,9 @@ export default async function Comprar({
     <main data-pagina="compras">
       <header className="faixa">
         <h1>Comprar</h1>
-        {total === 0 ? (
-          <p>Tudo que as suas receitas pedem você tem.</p>
-        ) : (
+        {/* Com a lista vazia a faixa não diz nada: quem explica é o bloco abaixo, e as duas
+            frases juntas eram a mesma coisa dita duas vezes, empilhada. */}
+        {total > 0 && (
           <p>
             {total} {total === 1 ? "coisa" : "coisas"}, em {receitas.length}{" "}
             {receitas.length === 1 ? "receita" : "receitas"}. Começa pelas de cima: são as que estão
@@ -107,33 +107,36 @@ export default async function Comprar({
             <ul className="itens">
               {r.itens.map((i) => (
                 <li key={i.ingredientId} className="item">
-                  <form action={comprar}>
-                    <input type="hidden" name="ingredient_id" value={i.ingredientId} />
-                    <button type="submit" aria-label={`Comprei ${i.nome}`}>
-                      <Icone nome="confirma" /> comprei
-                    </button>
-                  </form>
-                  <span className="nome-item">{i.nome}</span>
+                  <div className="linha-item">
+                    <span className="nome-item">{i.nome}</span>
+                    <form action={comprar} className="comprei">
+                      <input type="hidden" name="ingredient_id" value={i.ingredientId} />
+                      <button type="submit" aria-label={`Comprei ${i.nome}`}>
+                        <Icone nome="confirma" /> Comprei
+                      </button>
+                    </form>
+                  </div>
                   {/* Com seção, ela é só uma etiqueta; sem, vem o seletor — categorizar no meio da
                       compra é o momento mais natural de fazer isso, e é a única outra tela onde ela
                       pode. */}
-                  {i.secao ? (
-                    <span className="apoio">{i.secao.nome}</span>
-                  ) : (
-                    <SelecionarSecao
+                  {i.secao && <span className="apoio">{i.secao.nome}</span>}
+                  <div className="acoes-item">
+                    {!i.secao && (
+                      <SelecionarSecao
+                        ingredientId={i.ingredientId}
+                        nome={i.nome}
+                        secaoId={null}
+                        secoes={secoes}
+                        acao={guardarEm}
+                      />
+                    )}
+                    <TenhoParecido
                       ingredientId={i.ingredientId}
                       nome={i.nome}
-                      secaoId={null}
-                      secoes={secoes}
-                      acao={guardarEm}
+                      opcoes={opcoes.get(i.ingredientId) ?? []}
+                      acao={parecido}
                     />
-                  )}
-                  <TenhoParecido
-                    ingredientId={i.ingredientId}
-                    nome={i.nome}
-                    opcoes={opcoes.get(i.ingredientId) ?? []}
-                    acao={parecido}
-                  />
+                  </div>
                 </li>
               ))}
             </ul>
