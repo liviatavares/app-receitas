@@ -203,7 +203,57 @@ describe("propor candidatos", () => {
       await semear();
       await naDespensa("batata inglesa");
       await ligarPar(await idDe("batata inglesa"), "batata");
-      expect((await candidatosDePar()).some((x) => x.nome === "batata inglesa")).toBe(false);
+      expect((await candidatosDePar()).map((c) => `${c.nome}->${c.geral}`))
+        .not.toContain("batata inglesa->batata");
+    }));
+
+  /**
+   * Desde a 0023 um ingrediente dela resolve várias palavras, então ter par não pode mais tirar
+   * ninguém da lista inteira — senão `ovo`, emparelhado com `gema`, nunca mais seria proposto para
+   * `clara`: a queixa dela de 30/12/2026, só que do lado das sugestões.
+   */
+  const tambemPedido = async (nome: string, receita: string) => {
+    const db = getDb();
+    const { data } = await db.from("recipes").select("id").eq("title", receita);
+    const { error } = await db.from("recipe_ingredients").insert({
+      recipe_id: (data as { id: string }[])[0].id,
+      ingredient_id: await idDe(nome),
+      raw_text: nome,
+    });
+    if (error) throw new Error(`tambemPedido: ${error.message}`);
+  };
+
+  it("quem já tem um par continua sendo proposto para outra palavra", () =>
+    withDb(async () => {
+      await semear();
+      await naDespensa("queijo mussarela");
+      await tambemPedido("queijo ralado", "Esfirra caseira");
+      await ligarPar(await idDe("queijo mussarela"), "queijo parmesão");
+
+      expect((await candidatosDePar()).map((c) => `${c.nome}->${c.geral}`))
+        .toContain("queijo mussarela->queijo ralado");
+    }));
+
+  it("quem já é lado geral de alguém não é proposto como filho", () =>
+    withDb(async () => {
+      await semear();
+      await naDespensa("queijo mussarela");
+      // `queijo ralado` resolve `queijo mussarela`: propor "mussarela resolve X" faria corrente.
+      await ligarPar(await idDe("queijo ralado"), "queijo mussarela");
+
+      expect((await candidatosDePar()).some((c) => c.nome === "queijo mussarela")).toBe(false);
+    }));
+
+  it("recusar um par não tira o ingrediente das propostas para outra palavra", () =>
+    withDb(async () => {
+      await semear();
+      await naDespensa("queijo mussarela");
+      await tambemPedido("queijo ralado", "Esfirra caseira");
+      await recusarPar(await idDe("queijo mussarela"), await idDe("queijo parmesão"));
+
+      const nomes = (await candidatosDePar()).map((c) => `${c.nome}->${c.geral}`);
+      expect(nomes).not.toContain("queijo mussarela->queijo parmesão");
+      expect(nomes).toContain("queijo mussarela->queijo ralado");
     }));
 
   // I4 da revisão: a exclusão olhava só se o lado ELA TEM já tinha par. O inverso de um par
