@@ -46,6 +46,7 @@
 [data-pagina="despensa"] { --pagina: var(--pagina-despensa); }
 [data-pagina="importar"] { --pagina: var(--pagina-importar); }
 [data-pagina="ajustes"] { --pagina: var(--pagina-ajustes); }
+[data-pagina="compras"] { --pagina: var(--pagina-compras); }
 
 html {
   color-scheme: light;
@@ -760,6 +761,14 @@ li > form + form {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--texto-secundario);
+}
+
+/* "Tenho parecido" e o seletor de secao sao os dois controles que a linha do faltante carrega.
+   Nenhum deles ganha destaque: o botao da linha e "comprei", e dois botoes do mesmo peso fariam
+   ela parar para escolher qual e qual no meio do mercado. */
+.tenho-parecido select,
+.tenho-parecido button {
+  font: var(--texto-rotulo);
 }
 
 /* O seletor de secao e mais estreito que o campo de quantidade: e uma escolha entre duas ou tres

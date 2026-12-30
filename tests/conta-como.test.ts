@@ -5,6 +5,8 @@ import {
   candidatosDePar,
   desligarPar,
   ligarPar,
+  mensagemDePar,
+  opcoesDeParecido,
   recusarPar,
   resolverExistente,
 } from "@/lib/conta-como";
@@ -192,4 +194,50 @@ describe("propor candidatos", () => {
       const s = (await candidatosDePar()).map((c) => c.semelhanca);
       expect(s).toEqual([...s].sort((a, b) => b - a));
     }));
+});
+
+/**
+ * As opções que a tela oferece quando ela diz "tenho parecido" na linha de um faltante.
+ *
+ * A lista sai FILTRADA pelas mesmas travas de `ligarPar`. Oferecer uma opção que o app já sabe que
+ * vai recusar é cruel com quem está de pé no mercado: a recusa em `?aviso=` continua valendo como
+ * rede, mas não como primeira linha de defesa.
+ */
+describe("opcoesDeParecido", () => {
+  it("junta despensa e básicos, em ordem, sem repetir", () =>
+    withDb(async (db) => {
+      await seedCenario();
+      await db.from("assumed_basics").insert({ ingredient_id: await idDe("ovo") });
+      const nomes = await opcoesDeParecido(await idDe("massa folhada"));
+      expect(nomes).toEqual([...nomes].sort((a, b) => a.localeCompare(b, "pt-BR")));
+      expect(nomes.filter((n) => n === "ovo")).toHaveLength(1);
+    }));
+
+  it("não oferece o que já conta como outra coisa", () =>
+    withDb(async (db) => {
+      await seedParaPares();
+      await db.from("pantry").insert({ ingredient_id: await idDe("batata inglesa") });
+      await ligarPar(await idDe("batata inglesa"), "batata");
+      expect(await opcoesDeParecido(await idDe("queijo parmesão"))).not.toContain("batata inglesa");
+    }));
+
+  it("não oferece nada quando o faltante já é lado geral de alguém", () =>
+    withDb(async (db) => {
+      await seedParaPares();
+      await db.from("pantry").insert({ ingredient_id: await idDe("batata inglesa") });
+      await ligarPar(await idDe("batata inglesa"), "batata");
+      expect(await opcoesDeParecido(await idDe("batata"))).toEqual([]);
+    }));
+
+  it("não oferece o próprio ingrediente", () =>
+    withDb(async () => {
+      await seedCenario();
+      expect(await opcoesDeParecido(await idDe("ovo"))).not.toContain("ovo");
+    }));
+});
+
+describe("mensagemDePar", () => {
+  it("é a mesma frase em todas as telas", () => {
+    expect(mensagemDePar("gema", "ovo")).toContain('Agora "gema" resolve "ovo"');
+  });
 });

@@ -12,6 +12,7 @@ import {
   Power,
   Refrigerator,
   Search,
+  ShoppingBasket,
   SlidersHorizontal,
   Sun,
   TriangleAlert,
@@ -30,6 +31,7 @@ import {
 const MAPA = {
   receitas: BookOpen,
   despensa: Refrigerator,
+  compras: ShoppingBasket,
   importar: Link2,
   ajustes: SlidersHorizontal,
   lapis: Pencil,

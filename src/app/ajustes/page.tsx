@@ -8,6 +8,7 @@ import {
   candidatosDePar,
   desligarPar,
   ligarPar,
+  mensagemDePar,
   recusarPar,
   resolverExistente,
 } from "@/lib/conta-como";
@@ -119,9 +120,7 @@ async function ligar(formData: FormData) {
     // O nome que a frase diz é o CANÔNICO, não o que ela digitou: digitar "Queijos" e ler
     // 'Agora "queijos" resolve …' seria o app falando de um ingrediente que não existe.
     const nome = esquerdo.canonical_name;
-    mensagem =
-      `Agora "${nome}" resolve "${geral}": a receita que pede "${geral}" fica resolvida com ` +
-      `"${nome}", e a que pede "${nome}" fica resolvida se você tiver "${geral}".`;
+    mensagem = mensagemDePar(nome, geral);
   } catch (e) {
     mensagem = e instanceof Error ? e.message : String(e);
   }

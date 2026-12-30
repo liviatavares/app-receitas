@@ -146,3 +146,51 @@ export async function candidatosDePar(): Promise<Candidato[]> {
   if (error) throw new Error(`candidatos_de_par: ${error.message}`);
   return (data ?? []) as Candidato[];
 }
+
+/**
+ * A frase que o app diz quando um par é criado — a MESMA nas três telas (ajustes, receita e
+ * compras). Diz os dois sentidos de propósito: a relação resolve nos dois, e sem a segunda metade
+ * ela leria o par pelo lado contrário ao que acabou de fazer.
+ */
+export function mensagemDePar(nome: string, geral: string): string {
+  return (
+    `Agora "${nome}" resolve "${geral}": a receita que pede "${geral}" fica resolvida com ` +
+    `"${nome}", e a que pede "${nome}" fica resolvida se você tiver "${geral}".`
+  );
+}
+
+/**
+ * O que a tela pode oferecer na linha de `ingredientId` quando ela diz "tenho parecido": o que ela
+ * tem em casa (despensa ∪ básicos presumidos), menos o que `ligarPar` recusaria.
+ *
+ * Devolve vazio — e a tela então não desenha controle nenhum — quando o próprio faltante já é lado
+ * geral de alguém: nesse caso NENHUMA escolha passaria, e um seletor cheio de opções mortas é pior
+ * que a ausência dele. Esse caso se resolve em /ajustes, que é onde os pares moram.
+ */
+export async function opcoesDeParecido(ingredientId: string): Promise<string[]> {
+  const db = getDb();
+  const [jaEhGeral, filhos, despensa, basicos, nomes] = await Promise.all([
+    db.from("conta_como").select("ingredient_id").eq("geral_id", ingredientId).limit(1),
+    db.from("conta_como").select("ingredient_id"),
+    db.from("pantry").select("ingredient_id"),
+    db.from("assumed_basics").select("ingredient_id"),
+    db.from("ingredients").select("id, canonical_name"),
+  ]);
+  for (const r of [jaEhGeral, filhos, despensa, basicos, nomes]) {
+    if (r.error) throw new Error(`opcoesDeParecido: ${r.error.message}`);
+  }
+  if ((jaEhGeral.data ?? []).length > 0) return [];
+
+  const jaEhFilho = new Set((filhos.data ?? []).map((f) => f.ingredient_id as string));
+  const nomeDe = new Map((nomes.data ?? []).map((i) => [i.id as string, i.canonical_name as string]));
+  const emCasa = new Set([
+    ...(despensa.data ?? []).map((p) => p.ingredient_id as string),
+    ...(basicos.data ?? []).map((b) => b.ingredient_id as string),
+  ]);
+
+  return [...emCasa]
+    .filter((id) => id !== ingredientId && !jaEhFilho.has(id))
+    .map((id) => nomeDe.get(id))
+    .filter((n): n is string => n !== undefined)
+    .sort((a, b) => a.localeCompare(b, "pt-BR"));
+}

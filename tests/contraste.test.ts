@@ -18,6 +18,7 @@ const PARES: [string, string, string, number][] = [
   ["Faixa de Despensa", "--pagina-sobre", "--pagina-despensa", 4.5],
   ["Faixa de Importar", "--pagina-sobre", "--pagina-importar", 4.5],
   ["Faixa de Ajustes", "--pagina-sobre", "--pagina-ajustes", 4.5],
+  ["Faixa de Comprar", "--pagina-sobre", "--pagina-compras", 4.5],
   ["Botão primário", "--acao-sobre", "--acao-principal", 4.5],
   ["Filtro ligado", "--acao-texto", "--acao-sutil", 4.5],
   ["Dá pra fazer", "--status-pronta-texto", "--status-pronta-fundo", 4.5],

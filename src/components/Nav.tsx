@@ -11,6 +11,7 @@ import type { Tema } from "@/lib/tema";
 const TELAS = [
   ["/", "Receitas", "receitas"],
   ["/despensa", "Despensa", "despensa"],
+  ["/comprar", "Comprar", "compras"],
   ["/importar", "Importar", "importar"],
   ["/ajustes", "Ajustes", "ajustes"],
 ] as const satisfies readonly (readonly [string, string, NomeDeIcone])[];
