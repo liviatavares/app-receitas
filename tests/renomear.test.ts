@@ -205,7 +205,7 @@ describe("a carne no renomear", () => {
 });
 
 describe("mensagemDeRenomear", () => {
-  const vazio = { receitas: [], anotacao: null, no_list: false, basico: false, geral: null };
+  const vazio = { receitas: [], anotacao: null, no_list: false, basico: false, geral: null, secao: null };
 
   it("renomeado", () =>
     expect(mensagemDeRenomear({ tipo: "renomeado", nome: "farinha de trigo", apelido: null }))
@@ -218,12 +218,22 @@ describe("mensagemDeRenomear", () => {
       descartado: { ...vazio, geral: "leite" },
     })).toBe('Juntei com "queijo mussarela". Descartei: que o nome antigo resolvia "leite".'));
 
+  // A seção é a última peça da lista: vem depois do par porque refazer um par é um clique em
+  // Ajustes, e recategorizar é um clique na despensa — a ordem vai da perda mais cara para a mais
+  // barata.
+  it("fundido dizendo que a seção do nome antigo se perdeu", () =>
+    expect(mensagemDeRenomear({
+      tipo: "fundido", nome: "queijo mussarela",
+      descartado: { ...vazio, secao: "armário" },
+    })).toBe('Juntei com "queijo mussarela". Descartei: que o nome antigo ficava em "armário".'));
+
   it("fundido dizendo o par junto das outras perdas, nesta ordem", () =>
     expect(mensagemDeRenomear({
       tipo: "fundido", nome: "queijo mussarela",
-      descartado: { ...vazio, anotacao: "meio pacote", no_list: true, geral: "leite" },
+      descartado: { ...vazio, anotacao: "meio pacote", no_list: true, geral: "leite", secao: "armário" },
     })).toBe('Juntei com "queijo mussarela". Descartei: a anotação da despensa ("meio pacote"); '
-      + 'a marcação da no-list do nome antigo; que o nome antigo resolvia "leite".'));
+      + 'a marcação da no-list do nome antigo; que o nome antigo resolvia "leite"; '
+      + 'que o nome antigo ficava em "armário".'));
 
   // Ela so pode tirar um apelido que ela sabe que existe. Sem esta frase, a escolha de 29/12/2026
   // (o nome antigo continua valendo) aconteceria sem ela ver — e foi justamente "o que falha
@@ -244,7 +254,7 @@ describe("mensagemDeRenomear", () => {
     expect(mensagemDeRenomear({
       tipo: "fundido", nome: "azeite",
       descartado: { receitas: [{ titulo: "Falafel", campos: ["raw_text", "quantity"] }],
-        anotacao: "meio pacote", no_list: true, basico: false, geral: null },
+        anotacao: "meio pacote", no_list: true, basico: false, geral: null, secao: null },
     })).toBe(
       'Juntei com "azeite". Descartei: a anotação da despensa ("meio pacote"); ' +
       'em "Falafel", o texto e a quantidade da linha repetida; a marcação da no-list do nome antigo.'));
